@@ -10,3 +10,4 @@ Payload/
 xcuserdata/
 __pycache__/
 *.pyc
+server/publicar-github.conf

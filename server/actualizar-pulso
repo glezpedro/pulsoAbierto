@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# sudo actualizar-pulso — actualiza Pulso en este servidor y, si está configurado, publica los cambios
+# en GitHub (repositorio público). Lo instala server/install.sh en /usr/local/bin; REPO y DUENO se
+# rellenan al instalar.   Opciones: --sin-github (solo actualizar el servidor)
+set -euo pipefail
+REPO="__REPO__"
+DUENO="__DUENO__"
+[[ $EUID -eq 0 ]] || { echo "Ejecútalo con sudo: sudo actualizar-pulso"; exit 1; }
+como_dueno() { sudo -u "$DUENO" -H "$@"; }
+
+# Si el repositorio sigue a un remoto (por ejemplo, quien clonó pulsoAbierto), traer la última versión
+if como_dueno git -C "$REPO" remote get-url origin >/dev/null 2>&1 && [[ -z "$(como_dueno git -C "$REPO" status --porcelain)" ]]; then
+  echo "== Descargando la última versión"
+  como_dueno git -C "$REPO" pull --ff-only || echo "⚠️  No se pudo actualizar desde el remoto; se instala lo que hay."
+fi
+
+echo "== 1/2 · Actualizar Pulso en el servidor"
+bash "$REPO/server/install.sh"
+
+echo
+echo "== 2/2 · Publicar en GitHub"
+if [[ "${1:-}" == "--sin-github" ]]; then
+  echo "→ Omitido (--sin-github)."
+elif [[ ! -f "$REPO/server/publicar-github.conf" ]]; then
+  echo "→ No configurado (falta server/publicar-github.conf): nada que publicar."
+elif ! como_dueno bash "$REPO/server/publicar-github.sh"; then
+  echo "⚠️  Pulso se ha actualizado, pero la publicación en GitHub no se completó (mira el mensaje de arriba)."
+  exit 2
+fi

@@ -11,7 +11,7 @@ if [[ $EUID -ne 0 ]]; then echo "Ejecuta con sudo: sudo bash $0"; exit 1; fi
 
 echo "→ Copiando código a $STACK/src"
 mkdir -p "$STACK/data"
-rsync -a --delete --exclude .git --exclude '.build' --exclude 'server/tests' --exclude '*.xcodeproj' "$SRC/" "$STACK/src/"
+rsync -a --delete --exclude .git --exclude '.build' --exclude 'server/tests' --exclude '*.xcodeproj' --exclude 'server/publicar-github.conf' "$SRC/" "$STACK/src/"
 if [[ ! -f "$STACK/compose.yaml" ]]; then
   cp "$SRC/server/compose.yaml" "$STACK/compose.yaml"
   echo "→ compose.yaml creado (edítalo en Dockge si quieres cambiar algo)"
@@ -32,7 +32,13 @@ echo "→ Publicando en Tailscale (HTTPS)"
 tailscale serve --bg --https=443 "http://127.0.0.1:$PORT"
 tailscale serve status || true
 
+# Comando `sudo actualizar-pulso` (actualiza y, si está configurado, publica en GitHub)
+DUENO="$(stat -c %U "$SRC")"
+sed -e "s#__REPO__#$SRC#" -e "s#__DUENO__#$DUENO#" "$SRC/server/actualizar-pulso" > /usr/local/bin/actualizar-pulso
+chmod 755 /usr/local/bin/actualizar-pulso
+
 HOST=$(tailscale status --json | python3 -c "import json,sys; print(json.load(sys.stdin)['Self']['DNSName'].rstrip('.'))")
 echo
 echo "✅ Pulso listo en: https://$HOST"
 echo "   Ábrelo en Bluefy en el iPhone (con Tailscale activo) y en el navegador del ordenador."
+echo "   Para actualizar en el futuro: sudo actualizar-pulso"
