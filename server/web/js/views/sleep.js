@@ -8,7 +8,7 @@ import { Card, Stat, Ring, Empty, Spinner, Seg, Bar } from '../ui.js';
 import { Page, SyncButton, SyncProgress } from '../layout.js';
 import { Icon } from '../icons.js';
 import { SendToHealth } from './health.js';
-import { BarChart, Hypnogram, NightsChart, LineChart, RangeDot, StackBar, Gauge, useWidth, ticks } from '../charts.js';
+import { BarChart, Hypnogram, NightsChart, LineChart, RangeDot, StackBar, Gauge, Lanes, laneValueAt } from '../charts.js';
 import { PERIODS, rangeOf, rangeTitle, buckets, bucketMean, bucketTitle, RangeNav } from '../period.js';
 
 const ORDER = [0, 3, 1, 2];                      // Despierto, REM, Básico, Profundo (como Salud)
@@ -155,6 +155,8 @@ function ScoreCard({ rep, m }) {
 }
 
 // ------------------------------------------------------------ night lanes (synchronised scrub)
+const stageStrip = (s) => { const out = []; let m = 0; for (const [st, len] of runsOf(s.stages)) { out.push({ from: s.start + m * 60, to: s.start + (m + len) * 60, color: STAGES[st].c }); m += len; } return out; };
+
 function NightLanes({ s, mobile }) {
   const ser = useApi(`/series?frm=${s.start}&to=${s.end}&step=300`, [s.start, s.end]);
   const [cursor, setCursor] = useState(null);
@@ -167,11 +169,7 @@ function NightLanes({ s, mobile }) {
     { k: 'motion', label: 'Movimiento', unit: '', color: C.orange, data: pts.map((p) => ({ t: p.t, v: p.motion })), dec: 0, bars: true },
     { k: 'temp', label: 'Temperatura de la piel', unit: '', color: C.body, data: pts.map((p) => ({ t: p.t, v: p.temp })), dec: 0, gap: 1800, rel: true },
   ].filter((l) => l.data.some((p) => p.v != null));
-  const valueAt = (l, t) => {
-    let best = null, bd = Infinity;
-    for (const p of l.data) { if (p.v == null) continue; const d = Math.abs(p.t - t); if (d < bd) { bd = d; best = p; } }
-    return best && bd <= (l.bars ? 300 : 900) ? best.v : null;
-  };
+  const valueAt = laneValueAt;
   const stageAt = (t) => s.stages[Math.floor((t - s.start) / 60)];
   const minHR = hr.reduce((a, p) => (p.v != null && (!a || p.v < a.v) ? p : a), null);
   return html`<div class="col" style="gap:10px">
@@ -179,70 +177,8 @@ function NightLanes({ s, mobile }) {
       ${cursor ? html`<b>${hhmm(cursor)}</b><span class="pill" style=${{ background: STAGES[stageAt(cursor)]?.c, color: '#fff' }}>${STAGES[stageAt(cursor)]?.n || '–'}</span>`
         : html`<span class="small muted">Arrastra por las gráficas para ver cada momento de la noche${minHR ? ` · FC mínima ${n(minHR.v)} lpm a las ${hhmm(minHR.t)}` : ''}</span>`}
     </div>
-    <${Lanes} s=${s} lanes=${lanes} cursor=${cursor} setCursor=${setCursor} valueAt=${valueAt} mobile=${mobile} loading=${ser.loading} />
-  </div>`;
-}
-
-function Lanes({ s, lanes, cursor, setCursor, valueAt, mobile, loading }) {
-  const [ref, W] = useWidth();
-  const padL = 0, padR = 46, laneH = mobile ? 64 : 76, gapH = 30, stripH = 14;
-  const iw = Math.max(10, W - padR - padL);
-  const t0 = s.start, t1 = s.end;
-  const x = (t) => padL + ((t - t0) / Math.max(1, t1 - t0)) * iw;
-  const H = stripH + 8 + lanes.length * (laneH + gapH) + 18;
-  const runs = runsOf(s.stages);
-  const onMove = (e) => {
-    if (e.pointerType !== 'mouse' && !e.buttons && e.type === 'pointermove') return;
-    const r = e.currentTarget.getBoundingClientRect();
-    const px = e.clientX - r.left;
-    const t = t0 + Math.max(0, Math.min(1, (px - padL) / iw)) * (t1 - t0);
-    setCursor(Math.round(t));
-  };
-  const hours = [];
-  for (let t = Math.ceil(t0 / 3600) * 3600; t < t1; t += 3600) hours.push(t);
-  const every = Math.max(1, Math.ceil(hours.length / Math.max(2, Math.floor(iw / 44))));
-  let acc = 0;
-  return html`<div ref=${ref} class="hkchart">
-    <svg width=${W} height=${H} style="display:block;touch-action:pan-y" onPointerMove=${onMove} onPointerDown=${onMove}
-      onPointerLeave=${(e) => e.pointerType === 'mouse' && setCursor(null)} onPointerCancel=${() => setCursor(null)}>
-      ${runs.map(([st, len]) => { const a = acc; acc += len; return html`<rect x=${x(t0 + a * 60)} width=${Math.max(0.8, x(t0 + acc * 60) - x(t0 + a * 60) + 0.3)} y="0" height=${stripH} fill=${STAGES[st].c} />`; })}
-      ${lanes.map((l, i) => {
-        const top = stripH + 8 + i * (laneH + gapH) + gapH - 8;
-        const vals = l.data.map((p) => p.v).filter((v) => v != null);
-        if (!vals.length) return null;
-        let lo = Math.min(...vals), hi = Math.max(...vals);
-        if (l.bars) lo = 0;
-        const pad = (hi - lo) * 0.12 || 1;
-        if (!l.bars) lo -= pad;
-        hi += pad;
-        const y = (v) => top + laneH - ((v - lo) / (hi - lo)) * laneH;
-        const tk = ticks(lo, hi, 2).filter((v) => v >= lo && v <= hi);
-        const cur = cursor != null ? valueAt(l, cursor) : null;
-        const avgV = mean(vals);
-        const lbl = cur != null ? `${n(cur, l.dec)} ${l.unit}` : l.rel ? 'relativa' : `media ${n(avgV, l.dec)} ${l.unit}`;
-        let path = '';
-        if (!l.bars) {
-          let prev = null;
-          for (const p of l.data) {
-            if (p.v == null) { prev = null; continue; }
-            path += `${prev && p.t - prev.t <= (l.gap || 900) ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`;
-            prev = p;
-          }
-        }
-        const bw = l.bars && l.data.length > 1 ? Math.max(1, (x(l.data[1].t) - x(l.data[0].t)) * 0.7) : 2;
-        return html`<g>
-          <text x="0" y=${top - 8} class="lane-t" style=${{ fill: l.color }}>${l.label}</text>
-          <text x=${iw} y=${top - 8} class="lane-v" text-anchor="end">${lbl}</text>
-          ${tk.map((v) => html`<g><line x1=${padL} x2=${padL + iw} y1=${y(v)} y2=${y(v)} class="grid" />${!l.rel && html`<text x=${padL + iw + 6} y=${y(v) + 4} class="axis">${n(v)}</text>`}</g>`)}
-          ${l.bars ? l.data.map((p) => (p.v == null ? null : html`<rect x=${x(p.t) - bw / 2} width=${bw} y=${y(p.v)} height=${Math.max(1, top + laneH - y(p.v))} rx="1.5" fill=${l.color} opacity="0.85" />`))
-            : html`<path d=${path} fill="none" stroke=${l.color} stroke-width="1.8" stroke-linejoin="round" />`}
-          ${cur != null && html`<circle cx=${x(cursor)} cy=${y(cur)} r="4.5" fill=${l.color} stroke="var(--panel)" stroke-width="2" />`}
-        </g>`;
-      })}
-      ${hours.map((t, i) => (i % every === 0 ? html`<text x=${x(t)} y=${H - 4} class="axis" text-anchor="middle">${new Date(t * 1000).getHours()}:00</text>` : null))}
-      ${cursor != null && html`<line x1=${x(cursor)} x2=${x(cursor)} y1="0" y2=${H - 16} class="cursor" />`}
-    </svg>
-    ${loading && html`<div class="row small muted"><${Spinner} /> Cargando respiración, movimiento y temperatura…</div>`}
+    <${Lanes} t0=${s.start} t1=${s.end} strip=${stageStrip(s)} lanes=${lanes} cursor=${cursor} setCursor=${setCursor} valueAt=${valueAt} mobile=${mobile}
+      loading=${ser.loading && 'Cargando respiración, movimiento y temperatura…'} />
   </div>`;
 }
 

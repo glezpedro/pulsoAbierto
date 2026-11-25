@@ -2,7 +2,7 @@
 // derecha y «arrastrar para ver» (el dedo o el ratón seleccionan una barra/instante y la cabecera
 // muestra su valor). Sin dependencias; se adaptan al ancho del contenedor.
 import { html, useEffect, useRef, useState } from '../vendor/preact-htm.js';
-import { C, STAGES, n, hm } from './core.js';
+import { C, STAGES, n, hm, mean } from './core.js';
 
 // ------------------------------------------------------------ helpers
 export function useWidth(initial = 340) {
@@ -350,4 +350,77 @@ export function distM(a, b) {
   const dLat = (b[0] - a[0]) * r, dLon = (b[1] - a[1]) * r;
   const s = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLon / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(s));
+}
+
+// ------------------------------------------------------------ synchronised lanes
+/** Synchronised lanes over a time range (one row per signal, shared cursor). strip: [{from, to, color}]
+ *  drawn as a thin band on top (sleep stages, activities…). lanes: [{label, unit, color, data:[{t,v}], dec,
+ *  bars?, gap?, rel?}]. valueAt(lane, t) → value under the cursor. */
+export function Lanes({ t0, t1, strip = [], lanes, cursor, setCursor, valueAt = laneValueAt, mobile, loading }) {
+  const [ref, W] = useWidth();
+  const padL = 0, padR = 46, laneH = mobile ? 64 : 76, gapH = 30, stripH = 14;
+  const iw = Math.max(10, W - padR - padL);
+  const x = (t) => padL + ((t - t0) / Math.max(1, t1 - t0)) * iw;
+  const H = stripH + 8 + lanes.length * (laneH + gapH) + 18;
+  const onMove = (e) => {
+    if (e.pointerType !== 'mouse' && !e.buttons && e.type === 'pointermove') return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const px = e.clientX - r.left;
+    const t = t0 + Math.max(0, Math.min(1, (px - padL) / iw)) * (t1 - t0);
+    setCursor(Math.round(t));
+  };
+  const hours = [];
+  for (let t = Math.ceil(t0 / 3600) * 3600; t < t1; t += 3600) hours.push(t);
+  const every = Math.max(1, Math.ceil(hours.length / Math.max(2, Math.floor(iw / 44))));
+  return html`<div ref=${ref} class="hkchart">
+    <svg width=${W} height=${H} style="display:block;touch-action:pan-y" onPointerMove=${onMove} onPointerDown=${onMove}
+      onPointerLeave=${(e) => e.pointerType === 'mouse' && setCursor(null)} onPointerCancel=${() => setCursor(null)}>
+      <rect x=${padL} width=${iw} y="0" height=${stripH} rx="3" fill="var(--fill)" />
+      ${strip.map((r) => html`<rect x=${x(Math.max(t0, r.from))} width=${Math.max(0.8, x(Math.min(t1, r.to)) - x(Math.max(t0, r.from)) + 0.3)} y="0" height=${stripH} fill=${r.color} />`)}
+      ${lanes.map((l, i) => {
+        const top = stripH + 8 + i * (laneH + gapH) + gapH - 8;
+        const vals = l.data.map((p) => p.v).filter((v) => v != null);
+        if (!vals.length) return null;
+        let lo = Math.min(...vals), hi = Math.max(...vals);
+        if (l.bars) lo = 0;
+        const pad = (hi - lo) * 0.12 || 1;
+        if (!l.bars) lo -= pad;
+        hi += pad;
+        const y = (v) => top + laneH - ((v - lo) / (hi - lo)) * laneH;
+        const tk = ticks(lo, hi, 2).filter((v) => v >= lo && v <= hi);
+        const cur = cursor != null ? valueAt(l, cursor) : null;
+        const avgV = mean(vals);
+        const lbl = cur != null ? `${n(cur, l.dec)} ${l.unit}` : l.rel ? 'relativa' : `media ${n(avgV, l.dec)} ${l.unit}`;
+        let path = '';
+        if (!l.bars) {
+          let prev = null;
+          for (const p of l.data) {
+            if (p.v == null) { prev = null; continue; }
+            path += `${prev && p.t - prev.t <= (l.gap || 900) ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`;
+            prev = p;
+          }
+        }
+        const bw = l.bars && l.data.length > 1 ? Math.max(1, (x(l.data[1].t) - x(l.data[0].t)) * 0.7) : 2;
+        return html`<g>
+          <text x="0" y=${top - 8} class="lane-t" style=${{ fill: l.color }}>${l.label}</text>
+          <text x=${iw} y=${top - 8} class="lane-v" text-anchor="end">${lbl}</text>
+          ${tk.map((v) => html`<g><line x1=${padL} x2=${padL + iw} y1=${y(v)} y2=${y(v)} class="grid" />${!l.rel && html`<text x=${padL + iw + 6} y=${y(v) + 4} class="axis">${n(v)}</text>`}</g>`)}
+          ${l.bars ? l.data.map((p) => (p.v == null ? null : html`<rect x=${x(p.t) - bw / 2} width=${bw} y=${y(p.v)} height=${Math.max(1, top + laneH - y(p.v))} rx="1.5" fill=${l.color} opacity="0.85" />`))
+            : html`<path d=${path} fill="none" stroke=${l.color} stroke-width="1.8" stroke-linejoin="round" />`}
+          ${cur != null && html`<circle cx=${x(cursor)} cy=${y(cur)} r="4.5" fill=${l.color} stroke="var(--panel)" stroke-width="2" />`}
+        </g>`;
+      })}
+      ${hours.map((t, i) => (i % every === 0 ? html`<text x=${x(t)} y=${H - 4} class="axis" text-anchor="middle">${new Date(t * 1000).getHours()}:00</text>` : null))}
+      ${cursor != null && html`<line x1=${x(cursor)} x2=${x(cursor)} y1="0" y2=${H - 16} class="cursor" />`}
+    </svg>
+    ${loading && html`<div class="row small muted"><span class="spinner"></span> ${loading}</div>`}
+  </div>`;
+}
+
+
+/** Value of a lane at time t (nearest point within 5 min for bars, 15 min for lines). */
+export function laneValueAt(l, t) {
+  let best = null, bd = Infinity;
+  for (const p of l.data) { if (p.v == null) continue; const d = Math.abs(p.t - t); if (d < bd) { bd = d; best = p; } }
+  return best && bd <= (l.maxGap || (l.bars ? 300 : 900)) ? best.v : null;
 }

@@ -3,6 +3,7 @@ import { useApi, useStore, store, api, toast, n, hm, hmShort, hhmm, dayTitle, ad
 import { Card, Tile, Stat, Ring, ChartBox, timeX, ZoneBar, Md, Empty, Spinner, HKCard } from '../ui.js';
 import { Page, SyncButton, SyncProgress } from '../layout.js';
 import { SendToHealth } from './health.js';
+import { Lanes } from '../charts.js';
 import { AlarmSummary } from './alarm.js';
 import { STAGES } from '../core.js';
 import { Icon } from '../icons.js';
@@ -200,28 +201,36 @@ function DayChart({ date, rep }) {
     ] },
     options: { interaction: { mode: 'index', intersect: false }, plugins: { legend: { display: false } }, scales: { x: { ...timeX(), min: s * 1000, max: (s + 86400) * 1000 }, y: { grace: '5%' } } },
   });
-  const sensCfg = () => {
-    const pts = series.data || [];
-    return {
-      type: 'line', plugins: [bands],
-      data: { datasets: [
-        { label: 'FC (lpm)', data: pts.map((p) => ({ x: p.t * 1000, y: p.hr })), borderColor: C.hr, borderWidth: 1.4, pointRadius: 0, yAxisID: 'y', tension: 0.25 },
-        { label: 'Movimiento (°/min)', data: pts.map((p) => ({ x: p.t * 1000, y: p.motion })), borderColor: C.accent, backgroundColor: alpha(C.accent, 0.2), fill: true, borderWidth: 1, pointRadius: 0, yAxisID: 'y2' },
-        { label: 'Temp. piel (raw)', data: pts.map((p) => ({ x: p.t * 1000, y: p.temp })), borderColor: C.orange, borderWidth: 1.2, pointRadius: 0, yAxisID: 'y3', hidden: false },
-        { label: 'VFC (ms)', data: pts.map((p) => ({ x: p.t * 1000, y: p.rmssd })), borderColor: C.green, borderWidth: 1.2, pointRadius: 0, yAxisID: 'y4', spanGaps: false },
-      ] },
-      options: { interaction: { mode: 'index', intersect: false }, plugins: { legend: { position: 'bottom' } },
-        scales: { x: { ...timeX(), min: (s - 6 * 3600) * 1000, max: (s + 86400) * 1000 }, y: { position: 'left', grace: '5%' },
-          y2: { display: false, beginAtZero: true }, y3: { display: false, grace: '20%' }, y4: { display: false, beginAtZero: true } } },
-    };
-  };
   return html`<div class="row between"><${Seg2} value=${mode} onChange=${setMode} />
     <div class="legend"><span><i style=${{ background: alpha(C.sleep, 0.45) }}></i>Sueño</span><span><i style=${{ background: alpha(C.strain, 0.5) }}></i>Actividad</span></div></div>
     ${mode === 'hr'
       ? html`<${ChartBox} config=${hrCfg} height=${240} deps=${[rep.generatedAt, mode]} />
         <div class="row" style="gap:18px"><span class="small muted">Media <b class="num">${n(rep.metrics.avgHR)}</b> lpm</span><span class="small muted">Máx <b class="num">${n(rep.metrics.maxHR)}</b> lpm</span><span class="small muted">Mín sueño <b class="num">${n(rep.sleep?.minHR)}</b> lpm</span></div>`
-      : series.loading ? html`<div class="row"><${Spinner} /> Leyendo sensores…</div>` : html`<${ChartBox} config=${sensCfg} height=${280} deps=${[series.data, mode]} />
-        <div class="tiny faint">Resolución 3 min desde las 18:00 del día anterior. Movimiento = cambio de orientación del vector de gravedad; temperatura en unidades crudas del sensor.</div>`}`;
+      : html`<${DaySensors} series=${series} sleep=${sleep} acts=${acts} dayStart=${s} />`}`;
+}
+
+/** Todos los sensores: una fila por señal (FC, VFC, movimiento, temperatura), alineadas, con cursor común.
+ *  Se ajusta a las horas que tienen datos. Banda superior: sueño y actividades. */
+function DaySensors({ series, sleep, acts, dayStart }) {
+  const mobile = useIsMobile();
+  const [cursor, setCursor] = useState(null);
+  if (series.loading && !series.data) return html`<div class="row"><${Spinner} /> Leyendo sensores…</div>`;
+  if (series.error) return html`<div class="small bad">No se pudieron leer los sensores: ${series.error}</div>`;
+  const pts = (series.data || []).filter((p) => p.hr != null || p.motion != null || p.temp != null);
+  if (pts.length < 2) return html`<div class="small muted" style="padding:16px 0">Sin datos de sensores en este día.</div>`;
+  const t0 = Math.max(dayStart - 6 * 3600, pts[0].t - 1800), t1 = Math.min(dayStart + 86400, pts[pts.length - 1].t + 1800);
+  const lanes = [
+    { label: 'Frecuencia cardiaca', unit: 'lpm', color: C.hr, data: pts.map((p) => ({ t: p.t, v: p.hr })), dec: 0, gap: 900 },
+    { label: 'VFC (RMSSD)', unit: 'ms', color: C.green, data: pts.map((p) => ({ t: p.t, v: p.rmssd != null && p.rmssd < 250 ? p.rmssd : null })), dec: 0, bars: true, maxGap: 200 },
+    { label: 'Movimiento', unit: '°/min', color: C.orange, data: pts.map((p) => ({ t: p.t, v: p.motion })), dec: 0, bars: true, maxGap: 200 },
+    { label: 'Temperatura de la piel', unit: '', color: C.body, data: pts.map((p) => ({ t: p.t, v: p.temp })), dec: 0, gap: 900, rel: true },
+  ].filter((l) => l.data.some((p) => p.v != null));
+  const strip = [...sleep.map((x) => ({ from: x.start, to: x.end, color: C.sleep })), ...acts.map((x) => ({ from: x.start, to: x.end, color: C.strain }))];
+  return html`<div class="col" style="gap:8px">
+    <div class="lane-readout">${cursor ? html`<b>${hhmm(cursor)}</b>` : html`<span class="small muted">Arrastra por las gráficas para ver todos los sensores en cada momento</span>`}</div>
+    <${Lanes} t0=${t0} t1=${t1} strip=${strip} lanes=${lanes} cursor=${cursor} setCursor=${setCursor} mobile=${mobile} />
+    <div class="tiny faint">Cada 3 minutos. Movimiento: cambio de orientación de la pulsera; temperatura relativa (la pulsera no da grados absolutos).</div>
+  </div>`;
 }
 
 function Seg2({ value, onChange }) {
