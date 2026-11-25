@@ -3,7 +3,7 @@ import { useApi, useStore, store, api, toast, n, hm, hmShort, hhmm, dayTitle, ad
 import { Card, Tile, Stat, Ring, ChartBox, timeX, ZoneBar, Md, Empty, Spinner, HKCard } from '../ui.js';
 import { Page, SyncButton, SyncProgress } from '../layout.js';
 import { SendToHealth } from './health.js';
-import { Lanes } from '../charts.js';
+import { Lanes, motionLane, tempLane, restingHRV } from '../charts.js';
 import { AlarmSummary } from './alarm.js';
 import { STAGES } from '../core.js';
 import { Icon } from '../icons.js';
@@ -221,15 +221,16 @@ function DaySensors({ series, sleep, acts, dayStart }) {
   const t0 = Math.max(dayStart - 6 * 3600, pts[0].t - 1800), t1 = Math.min(dayStart + 86400, pts[pts.length - 1].t + 1800);
   const lanes = [
     { label: 'Frecuencia cardiaca', unit: 'lpm', color: C.hr, data: pts.map((p) => ({ t: p.t, v: p.hr })), dec: 0, gap: 900 },
-    { label: 'VFC (RMSSD)', unit: 'ms', color: C.green, data: pts.map((p) => ({ t: p.t, v: p.rmssd != null && p.rmssd < 250 ? p.rmssd : null })), dec: 0, bars: true, maxGap: 200 },
-    { label: 'Movimiento', unit: '°/min', color: C.orange, data: pts.map((p) => ({ t: p.t, v: p.motion })), dec: 0, bars: true, maxGap: 200 },
-    { label: 'Temperatura de la piel', unit: '', color: C.body, data: pts.map((p) => ({ t: p.t, v: p.temp })), dec: 0, gap: 900, rel: true },
-  ].filter((l) => l.data.some((p) => p.v != null));
+    { label: 'VFC en reposo', unit: 'ms', color: C.green, data: pts.map((p) => ({ t: p.t, v: restingHRV(p.rmssd, p.motion) })), dec: 0, bars: true, maxGap: 200,
+      summary: ({ vals }) => (vals.length ? `media ${n(mean(vals))} ms (solo estando quieto)` : 'solo se mide estando quieto'), noValue: 'sin dato: en movimiento' },
+    motionLane(pts.map((p) => ({ t: p.t, v: p.motion })), C.orange),
+    tempLane(pts.map((p) => ({ t: p.t, v: p.temp })), C.body),
+  ].filter((l) => l.data.some((p) => p.v != null) || l.label === 'VFC en reposo');
   const strip = [...sleep.map((x) => ({ from: x.start, to: x.end, color: C.sleep })), ...acts.map((x) => ({ from: x.start, to: x.end, color: C.strain }))];
   return html`<div class="col" style="gap:8px">
     <div class="lane-readout">${cursor ? html`<b>${hhmm(cursor)}</b>` : html`<span class="small muted">Arrastra por las gráficas para ver todos los sensores en cada momento</span>`}</div>
     <${Lanes} t0=${t0} t1=${t1} strip=${strip} lanes=${lanes} cursor=${cursor} setCursor=${setCursor} mobile=${mobile} />
-    <div class="tiny faint">Cada 3 minutos. Movimiento: cambio de orientación de la pulsera; temperatura relativa (la pulsera no da grados absolutos).</div>
+    <div class="tiny faint">Cada 3 minutos. <b>VFC</b>: variabilidad entre latidos (más alta suele indicar más descanso); solo es fiable estando quieto, por eso no aparece mientras te mueves. <b>Temperatura</b>: relativa a este periodo, la pulsera no mide grados.</div>
   </div>`;
 }
 

@@ -8,7 +8,7 @@ import { Card, Stat, Ring, Empty, Spinner, Seg, Bar } from '../ui.js';
 import { Page, SyncButton, SyncProgress } from '../layout.js';
 import { Icon } from '../icons.js';
 import { SendToHealth } from './health.js';
-import { BarChart, Hypnogram, NightsChart, LineChart, RangeDot, StackBar, Gauge, Lanes, laneValueAt } from '../charts.js';
+import { BarChart, Hypnogram, NightsChart, LineChart, RangeDot, StackBar, Gauge, Lanes, laneValueAt, motionLane, tempLane } from '../charts.js';
 import { PERIODS, rangeOf, rangeTitle, buckets, bucketMean, bucketTitle, RangeNav } from '../period.js';
 
 const ORDER = [0, 3, 1, 2];                      // Despierto, REM, Básico, Profundo (como Salud)
@@ -164,10 +164,10 @@ function NightLanes({ s, mobile }) {
   const pts = ser.data || [];
   const lanes = [
     { k: 'hr', label: 'Frecuencia cardiaca', unit: 'lpm', color: C.hr, data: hr, dec: 0, gap: 600 },
-    { k: 'hrv', label: 'VFC (RMSSD)', unit: 'ms', color: C.green, data: (s.hrvCurve || []).map((v, i) => ({ t: s.start + i * 300, v })), dec: 0, bars: true },
+    { k: 'hrv', label: 'VFC', unit: 'ms', color: C.green, data: (s.hrvCurve || []).map((v, i) => ({ t: s.start + i * 300, v })), dec: 0, bars: true },
     { k: 'resp', label: 'Respiración', unit: 'rpm', color: C.resp, data: pts.map((p) => ({ t: p.t, v: p.resp })), dec: 1, gap: 1800 },
-    { k: 'motion', label: 'Movimiento', unit: '', color: C.orange, data: pts.map((p) => ({ t: p.t, v: p.motion })), dec: 0, bars: true },
-    { k: 'temp', label: 'Temperatura de la piel', unit: '', color: C.body, data: pts.map((p) => ({ t: p.t, v: p.temp })), dec: 0, gap: 1800, rel: true },
+    { k: 'motion', ...motionLane(pts.map((p) => ({ t: p.t, v: p.motion })), C.orange), maxGap: 300 },
+    { k: 'temp', ...tempLane(pts.map((p) => ({ t: p.t, v: p.temp })), C.body), gap: 1800 },
   ].filter((l) => l.data.some((p) => p.v != null));
   const valueAt = laneValueAt;
   const stageAt = (t) => s.stages[Math.floor((t - s.start) / 60)];

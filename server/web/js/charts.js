@@ -390,7 +390,11 @@ export function Lanes({ t0, t1, strip = [], lanes, cursor, setCursor, valueAt = 
         const tk = ticks(lo, hi, 2).filter((v) => v >= lo && v <= hi);
         const cur = cursor != null ? valueAt(l, cursor) : null;
         const avgV = mean(vals);
-        const lbl = cur != null ? `${n(cur, l.dec)} ${l.unit}` : l.rel ? 'relativa' : `media ${n(avgV, l.dec)} ${l.unit}`;
+        const sdV = vals.length > 1 ? Math.sqrt(vals.reduce((a, v) => a + (v - avgV) ** 2, 0) / (vals.length - 1)) : 0;
+        const ctx = { mean: avgV, sd: sdV, vals };
+        const lbl = cur != null ? (l.fmt ? l.fmt(cur, ctx) : `${n(cur, l.dec)} ${l.unit}`)
+          : cursor != null ? (l.noValue || '–')
+            : l.summary ? l.summary(ctx) : l.rel ? 'relativa' : `media ${n(avgV, l.dec)} ${l.unit}`;
         let path = '';
         if (!l.bars) {
           let prev = null;
@@ -404,7 +408,7 @@ export function Lanes({ t0, t1, strip = [], lanes, cursor, setCursor, valueAt = 
         return html`<g>
           <text x="0" y=${top - 8} class="lane-t" style=${{ fill: l.color }}>${l.label}</text>
           <text x=${iw} y=${top - 8} class="lane-v" text-anchor="end">${lbl}</text>
-          ${tk.map((v) => html`<g><line x1=${padL} x2=${padL + iw} y1=${y(v)} y2=${y(v)} class="grid" />${!l.rel && html`<text x=${padL + iw + 6} y=${y(v) + 4} class="axis">${n(v)}</text>`}</g>`)}
+          ${tk.map((v) => html`<g><line x1=${padL} x2=${padL + iw} y1=${y(v)} y2=${y(v)} class="grid" />${!l.rel && !l.noAxis && html`<text x=${padL + iw + 6} y=${y(v) + 4} class="axis">${n(v)}</text>`}</g>`)}
           ${l.bars ? l.data.map((p) => (p.v == null ? null : html`<rect x=${x(p.t) - bw / 2} width=${bw} y=${y(p.v)} height=${Math.max(1, top + laneH - y(p.v))} rx="1.5" fill=${l.color} opacity="0.85" />`))
             : html`<path d=${path} fill="none" stroke=${l.color} stroke-width="1.8" stroke-linejoin="round" />`}
           ${cur != null && html`<circle cx=${x(cursor)} cy=${y(cur)} r="4.5" fill=${l.color} stroke="var(--panel)" stroke-width="2" />`}
@@ -424,3 +428,20 @@ export function laneValueAt(l, t) {
   for (const p of l.data) { if (p.v == null) continue; const d = Math.abs(p.t - t); if (d < bd) { bd = d; best = p; } }
   return best && bd <= (l.maxGap || (l.bars ? 300 : 900)) ? best.v : null;
 }
+
+// ------------------------------------------------------------ lecturas comprensibles de los sensores
+/** Movement (summed rotation of the strap, °/min) as words. */
+export const motionWord = (v) => (v == null ? '–' : v < 30 ? 'Quieto' : v < 200 ? 'Poco movimiento' : v < 600 ? 'Movimiento moderado' : 'Mucho movimiento');
+export const motionLane = (data, color) => ({
+  label: 'Movimiento', unit: '', color, data, dec: 0, bars: true, noAxis: true, maxGap: 200,
+  fmt: (v) => motionWord(v),
+  summary: ({ vals }) => `${Math.round((vals.filter((v) => v < 30).length / Math.max(1, vals.length)) * 100)} % del tiempo quieto`,
+});
+/** Skin temperature: the strap gives raw sensor units, not degrees → relative to the shown period. */
+export const tempLane = (data, color) => ({
+  label: 'Temperatura de la piel', unit: '', color, data, dec: 0, gap: 900, rel: true, noAxis: true,
+  fmt: (v, { mean: mu, sd }) => { const z = sd ? (v - mu) / sd : 0; return z > 0.6 ? 'Más alta que la media' : z < -0.6 ? 'Más baja que la media' : 'En la media'; },
+  summary: () => 'relativa (la pulsera no da grados)',
+});
+/** HRV is only meaningful when still: windows with movement or implausible values are dropped. */
+export const restingHRV = (rmssd, motion) => (rmssd != null && rmssd >= 5 && rmssd <= 150 && (motion == null || motion < 60) ? rmssd : null);
