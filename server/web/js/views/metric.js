@@ -43,7 +43,8 @@ export const METRICS = {
   rhr: {
     title: 'Frecuencia cardiaca en reposo', unit: 'lpm', color: () => C.hr, icon: 'heart', dec: 0, better: false, vital: true,
     about: ['Tu frecuencia cardiaca más baja y estable mientras duermes (media de los 5 minutos más tranquilos, sobre todo en sueño profundo).',
-      'Es uno de los mejores indicadores de recuperación: 3–5 lpm por encima de tu media suele significar que tu cuerpo está gestionando algo (entreno duro, poco sueño, alcohol, calor o una infección).'],
+      'Es uno de los mejores indicadores de recuperación: 3–5 lpm por encima de tu media suele significar que tu cuerpo está gestionando algo (entreno duro, poco sueño, alcohol, calor o una infección).',
+      'La de referencia es la nocturna, porque se mide cada día en las mismas condiciones. Durante el día Pulso también la estima en los ratos que estás quieto despierto («despierto en reposo»): siempre sale más alta y varía más.'],
   },
   hrv: {
     title: 'Variabilidad de la frecuencia cardiaca', short: 'VFC', unit: 'ms', color: () => C.heart, icon: 'wave', dec: 0, better: true, vital: true,
@@ -53,7 +54,8 @@ export const METRICS = {
       return { kind: 'line', points: s.hrvCurve.map((v, i) => ({ t: s.start + i * 300, v })), sub: 'VFC cada 5 minutos durante el sueño' };
     },
     about: ['Variación en milisegundos entre un latido y el siguiente (RMSSD), medida durante el sueño. Refleja el equilibrio de tu sistema nervioso autónomo: más alta suele significar más recuperado.',
-      'Es muy personal (no la compares con otros) y varía mucho de un día a otro: fíjate en la tendencia de 7 días y en si está dentro de tu rango habitual. La app Salud guarda la VFC como SDNN, por eso Pulso no la envía.'],
+      'Es muy personal (no la compares con otros) y varía mucho de un día a otro: fíjate en la tendencia de 7 días y en si está dentro de tu rango habitual. La app Salud guarda la VFC como SDNN, por eso Pulso no la envía.',
+      'Despierto, Pulso la mide en ventanas de 5 minutos en las que estás quieto («despierto en reposo»). Sale más baja que la nocturna y depende de la postura y de lo que estés haciendo; para seguir tu evolución usa la de la noche.'],
   },
   resp: {
     title: 'Frecuencia respiratoria', unit: 'rpm', color: () => C.resp, icon: 'lungs', dec: 1, better: null, vital: true,

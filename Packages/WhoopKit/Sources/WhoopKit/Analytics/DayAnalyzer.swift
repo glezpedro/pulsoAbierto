@@ -40,6 +40,12 @@ public struct DayMetrics: Codable, Equatable, Identifiable {
     public var sleepAvgHR: Double?
     public var sleepMinHR: Double?
     public var remCycles: Int?
+    // awake and still (the night is the reference; these fill the day and are higher / more variable)
+    public var dayRestHR: Double?
+    public var dayHRV: Double?
+    public var dayResp: Double?
+    public var daySkinTemp: Double?
+    public var dayStillMin: Int?
 
     public init(dayKey: String, dayStart: Int) { self.dayKey = dayKey; self.dayStart = dayStart }
 }
@@ -210,6 +216,7 @@ public enum DayAnalyzer {
         let sleepRanges = sessions.map { ($0.start, $0.end) }
         let awakeEpochs = dayEpochs.filter { e in !sleepRanges.contains { e.ts >= $0.0 && e.ts < $0.1 } }
         let acts = ActivityDetector.detect(awakeEpochs, restingHR: rhr, hrMax: profile.hrMax)
+        DayAnalyzer.fillDaytimeRest(&m, awake: awakeEpochs)
         report.activities = acts.map { a in
             let s = daySamples.filter { $0.ts >= a.start && $0.ts < a.end }
             return ActivityReport(start: a.start, end: a.end, strain: Strain.compute(s, profile: profile, restingHR: rhr))
@@ -236,6 +243,38 @@ public enum DayAnalyzer {
         report.metrics = m
         report.generatedAt = now
         return report
+    }
+
+    /// Resting values while awake: minutes with skin contact and little movement (relative to this
+    /// person's waking movement). Resting HR = 10th percentile of still minutes (≥ 20 of them); HRV =
+    /// median RMSSD of 5-minute still windows with plausible values (≥ 3 windows); breathing from RSA in
+    /// those windows; skin temperature = median while awake (raw sensor units, for relative use).
+    static func fillDaytimeRest(_ m: inout DayMetrics, awake: [MinuteEpoch]) {
+        let worn = awake.filter(\.hasData)
+        guard worn.count >= 20 else { return }
+        let motions = worn.compactMap(\.motion)
+        let stillLimit = min(40, max(10, Stats.percentile(motions, 20) ?? 30))
+        let still = worn.filter { ($0.motion ?? 999) < stillLimit }
+        m.dayStillMin = still.count
+        m.daySkinTemp = Stats.median(worn.compactMap(\.skinTemp))
+        guard still.count >= 20 else { return }
+        m.dayRestHR = Stats.percentile(still.compactMap(\.hr), 10)
+        // consecutive still runs → 5-minute windows
+        var windows: [[MinuteEpoch]] = []
+        var run: [MinuteEpoch] = []
+        for e in still {
+            if let last = run.last, e.ts - last.ts != 60 { run = [] }
+            run.append(e)
+            if run.count == 5 { windows.append(run); run = [] }
+        }
+        let hrvs = windows.compactMap { w -> Double? in
+            guard let h = HRV.compute(w.flatMap(\.rr)), h.rmssd >= 5, h.rmssd <= 150, h.artifactRate < 0.2 else { return nil }
+            return h.rmssd
+        }
+        if hrvs.count >= 3 { m.dayHRV = Stats.median(hrvs) }
+        // breathing from RSA is reliable asleep; awake (talking, posture) it often isn't: only plausible values
+        let resps = windows.compactMap { Respiratory.rate(epochs: $0) }.filter { $0 >= 10 && $0 <= 25 }
+        if resps.count >= 3 { m.dayResp = Stats.median(resps) }
     }
 
     static func downsample(_ pts: [StressPoint]) -> [StressPoint] {

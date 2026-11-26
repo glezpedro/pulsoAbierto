@@ -213,6 +213,22 @@ final class AnalyticsTests: XCTestCase {
         XCTAssertTrue((2...7).contains(s.remCycles), "REM cycles \(s.remCycles)")
     }
 
+    /// Daytime resting values come from still, awake minutes (the night stays the reference).
+    func testDaytimeRestingValues() {
+        let t0 = day0 + 10 * 3600
+        let ep = epochs(from: t0, [(60, 75, 400), (40, 58, 5), (30, 90, 700), (30, 60, 8)])
+        var m = DayMetrics(dayKey: "d", dayStart: day0)
+        DayAnalyzer.fillDaytimeRest(&m, awake: ep)
+        XCTAssertNotNil(m.dayRestHR)
+        XCTAssertEqual(m.dayRestHR ?? 0, 57, accuracy: 3)
+        XCTAssertGreaterThanOrEqual(m.dayStillMin ?? 0, 50)
+        XCTAssertNotNil(m.daySkinTemp)
+        // too little still time → no resting values
+        var m2 = DayMetrics(dayKey: "d", dayStart: day0)
+        DayAnalyzer.fillDaytimeRest(&m2, awake: epochs(from: t0, [(120, 80, 500), (10, 60, 5)]))
+        XCTAssertNil(m2.dayRestHR)
+    }
+
     func testTrainingLoad() {
         let s = TrainingLoad.summarize(dailyStrain: Array(repeating: 10, count: 21) + Array(repeating: 17, count: 7))
         XCTAssertNotNil(s.acwr)

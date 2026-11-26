@@ -74,42 +74,78 @@ function SleepDay({ date, status, mobile }) {
   const day = useApi(`/day/${date}`, [date]);
   const ins = useApi(`/sleep/insights?to=${date}&days=30`, [date]);
   const [sel, setSel] = useState(null);
+  const [which, setWhich] = useState(null);
   const rep = day.data?.report;
-  const s = rep?.sleep;
   const m = day.data?.metrics || {};
-  useEffect(() => setSel(null), [date]);
+  useEffect(() => { setSel(null); setWhich(null); }, [date]);
+  // the night and the naps of the day, each with its own analysis
+  const sessions = [rep?.sleep && { kind: 'night', s: rep.sleep }, ...(rep?.naps || []).map((x) => ({ kind: 'nap', s: x }))].filter(Boolean);
+  let wanted = which;
+  if (wanted == null) {
+    let pick = null;
+    try { pick = Number(sessionStorage.getItem('pulso.sleepSession')) || null; } catch { /* ignore */ }
+    const i = pick ? sessions.findIndex((x) => x.s.start === pick) : -1;
+    wanted = i >= 0 ? i : 0;
+  }
   if (day.loading && !day.data) return html`<div class="row"><${Spinner} /> Cargando…</div>`;
-  if (!s) {
+  if (!sessions.length) {
     return html`<div class="grid">
       <div class="span-12"><${SyncButton} big /></div>
-      <${Card} span="12"><${Empty} icon="☾" title="No hay sueño registrado esta noche">Duerme con la pulsera puesta y sincroniza por la mañana desde Bluefy. ${isToday(date) ? 'Si ya te has levantado, pulsa «Sincronizar».' : ''}<//><//>
+      <${Card} span="12"><${Empty} icon="☾" title="No hay sueño registrado este día">Duerme con la pulsera puesta y sincroniza por la mañana desde Bluefy. ${isToday(date) ? 'Si ya te has levantado, pulsa «Sincronizar».' : ''}<//><//>
       ${isToday(date) && html`<${Card} span="12" title="Esta noche" icon=${html`<${Icon} n="sleep" />`}><${Tonight} rep=${rep} status=${status} /><//>`}
       ${ins.data && html`<${Highlights} items=${ins.data.highlights} />`}
     </div>`;
   }
+  const cur = sessions[Math.min(wanted, sessions.length - 1)];
+  const s = cur.s, isNap = cur.kind === 'nap';
+  const pick = (i) => { setWhich(i); setSel(null); try { sessionStorage.setItem('pulso.sleepSession', String(sessions[i].s.start)); } catch { /* ignore */ } };
   const segs = runsOf(s.stages);
   const facts = nightFacts(s);
+  const slept = isNap ? s.stages.filter((x) => x).length : m.sleptMin;
+  const inBed = isNap ? s.stages.length : m.inBedMin;
   const head = sel
     ? { label: STAGES[sel.stage].n.toUpperCase(), value: hmBig((sel.runEnd - sel.runStart) / 60), sub: `${hhmm(sel.runStart)} – ${hhmm(sel.runEnd)}` }
-    : { label: 'TIEMPO DORMIDO', value: hmBig(m.sleptMin), sub: `En cama ${hm(m.inBedMin)} · ${hhmm(s.start)} – ${hhmm(s.end)}` };
-  const band = scoreBand(m.sleepScore);
+    : { label: isNap ? 'SIESTA' : 'TIEMPO DORMIDO', value: hmBig(slept), sub: `En cama ${hm(inBed)} · ${hhmm(s.start)} – ${hhmm(s.end)}` };
+  const band = isNap ? null : scoreBand(m.sleepScore);
+  const word = isNap ? 'la siesta' : 'la noche';
   return html`<div class="grid">
-    <section class="card span-8 hero-card" style="--cat:var(--sleep)">
+    ${sessions.length > 1 && html`<div class="span-12 chips session-chips">${sessions.map((x, i) => html`<button class=${`chip ${x === cur ? 'on' : ''}`} onClick=${() => pick(i)}>
+      <${Icon} n=${x.kind === 'nap' ? 'sun' : 'sleep'} size=${14} /> ${x.kind === 'nap' ? 'Siesta' : 'Noche'} ${hhmm(x.s.start)}–${hhmm(x.s.end)}</button>`)}</div>`}
+    <section class="card span-8 hero-card" style=${{ '--cat': isNap ? 'var(--activity)' : 'var(--sleep)' }}>
       <${BigHeader} ...${head} right=${band && html`<div class="score-chip" style=${{ '--c': band[1] }}><b>${n(m.sleepScore)}</b><span>${band[0]}</span></div>`} />
       <${Hypnogram} start=${s.start} segs=${segs} height=${mobile ? 170 : 210} onSelect=${setSel} />
-      <${StageRows} s=${s} m=${m} avg=${ins.data?.current} />
+      <${StageRows} s=${s} m=${m} avg=${isNap ? null : ins.data?.current} />
     </section>
-    <${Card} span="4" title="Puntuación de sueño" icon=${html`<${Icon} n="star" />`} color="var(--sleep)"><${ScoreCard} rep=${rep} m=${m} /><//>
-    <${Card} span="12" title="La noche en detalle" icon=${html`<${Icon} n="wave" />`} color="var(--heart)"><${NightLanes} s=${s} mobile=${mobile} /><//>
-    <${Card} span="6" title="Constantes vitales nocturnas" icon=${html`<${Icon} n="heart" />`} color="var(--heart)">${ins.data ? html`<${Vitals} v=${ins.data.vitals} />` : html`<${Spinner} />`}<//>
-    <${Card} span="6" title="Datos de la noche" icon=${html`<${Icon} n="clock" />`} color="var(--sleep)"><${NightFactsCard} f=${facts} m=${m} rep=${rep} /><//>
-    ${ins.data && html`<${Highlights} items=${ins.data.highlights} />`}
-    ${ins.data && html`<${Card} span="7" title="Cuándo duermes mejor" icon=${html`<${Icon} n="bed" />`} color="var(--sleep)"><${BestTimes} ins=${ins.data} /><//>`}
-    ${ins.data && html`<${Card} span="5" title="Horario y regularidad" icon=${html`<${Icon} n="calendar" />`} color="var(--mind)"><${Schedule} ins=${ins.data} /><//>`}
+    ${isNap ? html`<${Card} span="4" title="La siesta" icon=${html`<${Icon} n="sun" />`} color="var(--activity)"><${NapCard} s=${s} rep=${rep} /><//>`
+      : html`<${Card} span="4" title="Puntuación de sueño" icon=${html`<${Icon} n="star" />`} color="var(--sleep)"><${ScoreCard} rep=${rep} m=${m} /><//>`}
+    <${Card} span="12" title=${`${isNap ? 'La siesta' : 'La noche'} en detalle`} icon=${html`<${Icon} n="wave" />`} color="var(--heart)"><${NightLanes} s=${s} mobile=${mobile} /><//>
+    ${!isNap && html`<${Card} span="6" title="Constantes vitales nocturnas" icon=${html`<${Icon} n="heart" />`} color="var(--heart)">${ins.data ? html`<${Vitals} v=${ins.data.vitals} />` : html`<${Spinner} />`}<//>`}
+    <${Card} span=${isNap ? '12' : '6'} title=${`Datos de ${word}`} icon=${html`<${Icon} n="clock" />`} color="var(--sleep)"><${NightFactsCard} f=${facts} m=${m} rep=${rep} s=${s} /><//>
+    ${!isNap && ins.data && html`<${Highlights} items=${ins.data.highlights} />`}
+    ${!isNap && ins.data && html`<${Card} span="7" title="Cuándo duermes mejor" icon=${html`<${Icon} n="bed" />`} color="var(--sleep)"><${BestTimes} ins=${ins.data} /><//>`}
+    ${!isNap && ins.data && html`<${Card} span="5" title="Horario y regularidad" icon=${html`<${Icon} n="calendar" />`} color="var(--mind)"><${Schedule} ins=${ins.data} /><//>`}
     ${isToday(date) && html`<${Card} span="12" title="Esta noche" icon=${html`<${Icon} n="sleep" />`}><${Tonight} rep=${rep} status=${status} /><//>`}
-    ${rep.naps?.length > 0 && html`<${Card} span="12" title="Siestas" icon=${html`<${Icon} n="sun" />`} color="var(--activity)">${rep.naps.map((x) => html`<${Stat} k=${`${hhmm(x.start)} – ${hhmm(x.end)}`} v=${hm(x.stages.filter((v) => v).length)} />`)}<//>`}
     ${mobile && html`<div class="span-12"><${SendToHealth} date=${date} /></div>`}
     <${About} />
+  </div>`;
+}
+
+/** What a nap did: duration, stages, physiology and how much it lowers tonight's sleep need. */
+function NapCard({ s, rep }) {
+  const st = s.stages, asleep = st.filter((x) => x).length;
+  const deep = st.filter((x) => x === 2).length, rem = st.filter((x) => x === 3).length;
+  const credit = rep?.nextNightNeed?.napCreditMin;
+  const kind = asleep < 30 ? 'Siesta corta (power nap): descansa sin entrar casi en sueño profundo, ideal para despejarte.'
+    : asleep < 75 ? 'Siesta media: puede incluir sueño profundo; al despertar de él es normal sentirse aturdido un rato.'
+      : 'Siesta larga: casi un ciclo completo o más; recupera bien, pero si es tarde puede costarte dormir por la noche.';
+  return html`<div class="col" style="gap:2px">
+    <${Stat} k="Dormido" v=${html`<b>${hm(asleep)}</b> de ${hm(st.length)}`} />
+    <${Stat} k="Eficiencia" v=${`${n((asleep / (st.length || 1)) * 100)} %`} />
+    <${Stat} k="Profundo / REM" v=${`${hm(deep)} · ${hm(rem)}`} />
+    <${Stat} k="FC mínima / media" v=${`${n(s.minHR)} · ${n(s.avgHR)} lpm`} />
+    ${s.hrvRMSSD != null && html`<${Stat} k="VFC" v=${`${n(s.hrvRMSSD)} ms`} />`}
+    ${credit != null && credit > 0 && html`<${Stat} k="Resta a tu necesidad de esta noche" v=${hm(credit)} />`}
+    <div class="tiny muted" style="margin-top:6px">${kind}</div>
   </div>`;
 }
 
@@ -222,7 +258,7 @@ function nightFacts(s) {
   };
 }
 
-function NightFactsCard({ f, m, rep }) {
+function NightFactsCard({ f, m, rep, s }) {
   return html`<div class="timeline">
       ${[f.latency > 0 && ['bed', 'Inicio del registro', f.bed], ['sleep', 'Te dormiste', f.onset], ['sun', 'Te despertaste', f.finalWake], f.up - f.finalWake >= 120 && ['today', 'Fin del registro', f.up]].filter(Boolean).map(([ic, k, t]) => html`
         <div class="tl-item"><span class="tl-ic"><${Icon} n=${ic} size=${15} /></span><span class="grow small">${k}</span><b class="num">${hhmm(t)}</b></div>`)}
@@ -231,9 +267,9 @@ function NightFactsCard({ f, m, rep }) {
     <${Stat} k="Despertares (≥ 2 min)" v=${f.wakes} />
     <${Stat} k="Despierto tras dormirte" v=${hm(f.waso)} />
     <${Stat} k="Eficiencia" v=${`${n(f.eff)} %`} />
-    <${Stat} k="Ciclos de REM" v=${m.remCycles ?? f.cycles} />
+    <${Stat} k="Ciclos de REM" v=${s && rep.sleep && s.start !== rep.sleep.start ? f.cycles : (m.remCycles ?? f.cycles)} />
     <${Stat} k="Sueño profundo en la 1.ª mitad" v=${f.deep ? `${n((f.deepFirstHalf / f.deep) * 100)} %` : '–'} />
-    ${f.minHR && html`<${Stat} k="FC mínima" v=${`${n(f.minHR.v)} lpm · ${hhmm(rep.sleep.start + f.minHR.i * 60)}`} />`}
+    ${f.minHR && html`<${Stat} k="FC mínima" v=${`${n(f.minHR.v)} lpm · ${hhmm((s || rep.sleep).start + f.minHR.i * 60)}`} />`}
     <div class="tiny faint">Las fases se estiman con la frecuencia cardiaca, la VFC y el movimiento; no son una polisomnografía. Lo normal es que el sueño profundo se concentre en la primera mitad de la noche y el REM en la segunda.</div>`;
 }
 

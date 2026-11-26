@@ -9,6 +9,8 @@ import { BarChart } from '../charts.js';
 import { Vitals, Highlights } from './sleep.js';
 
 // key, title, subtitle, unit, decimals, higher is better (null = neutral), icon, colour var, href
+// daytime resting equivalent of each nightly value (awake and still)
+const DAY = { rhr: 'dayRestHR', hrv: 'dayHRV', resp: 'dayResp' };
 const ROWS = [
   ['rhr', 'FC en reposo', 'Durante la noche', 'lpm', 0, false, 'heart', '--heart'],
   ['hrv', 'VFC', 'RMSSD, durmiendo', 'ms', 0, true, 'wave', '--heart'],
@@ -77,8 +79,9 @@ function Resumen() {
         const cur = val(k, today, rel), base = mean(prev.map((d) => val(k, d, rel)));
         return html`<a class="mrow" href=${href || `#/m/${k}`} style=${{ '--cat': `var(${color})` }}>
           <span class="mr-ic"><${Icon} n=${icon} size=${18} /></span>
-          <span class="col grow" style="gap:0"><span>${t}</span><span class="tiny muted">${s}</span></span>
-          <span class="mr-v num">${k === 'sleptMin' ? (cur != null ? hm(cur) : '–') : html`${n(cur, dec)}${u && cur != null && html`<small> ${u}</small>`}`}</span>
+          <span class="col grow" style="gap:0"><span>${t}</span><span class="tiny muted">${s}${DAY[k] && today[DAY[k]] != null ? ` · despierto ${n(today[DAY[k]], dec)} ${u}` : ''}</span></span>
+          <span class="mr-v num">${k === 'sleptMin' ? (cur != null ? hm(cur) : '–') : cur == null && DAY[k] && today[DAY[k]] != null
+            ? html`<span class="muted">${n(today[DAY[k]], dec)}</span>${u && html`<small> ${u}</small>`}` : html`${n(cur, dec)}${u && cur != null && html`<small> ${u}</small>`}`}</span>
           ${partial(k) ? html`<span class="trend muted" title="El día aún no ha terminado">·</span>` : html`<${Trend} cur=${cur} base=${base} better=${better} dec=${dec} />`}
         </a>`;
       })}
@@ -93,7 +96,10 @@ function Resumen() {
       ${(tips.data || []).map((t) => html`<div class="card obs" style="--cat:var(--accent)"><span class="obs-t"><${Icon} n="spark" size=${16} /> Observación</span><span class="small">${t}</span></div>`)}
       ${!ins.data?.vitals?.note && !(tips.data || []).length && html`<div class="card small muted">Con unos días de datos aparecerán aquí tendencias y avisos sobre tus constantes.</div>`}
       ${naps.length > 0 && html`<div class="section-title">Siestas</div>
-        <div class="card">${naps.map((x) => html`<div class="row between small" style="padding:6px 0"><span><${Icon} n="sun" size=${15} /> ${hhmm(x.start)} – ${hhmm(x.end)}</span><b>${hm(x.stages.filter((v) => v).length)}</b></div>`)}</div>`}
+        <div class="card" style="padding:4px 16px">${naps.map((x) => html`<a class="plan-row" href="#/sueno" onClick=${() => { try { sessionStorage.setItem('pulso.sleepPeriod', 'D'); sessionStorage.setItem('pulso.sleepSession', String(x.start)); } catch { /* ignore */ } }}>
+          <span class="pr-ic" style="--cat:var(--activity)"><${Icon} n="sun" size=${16} /></span>
+          <span class="col grow" style="gap:0"><b>${hhmm(x.start)} – ${hhmm(x.end)}</b><span class="tiny muted">${hm(x.stages.filter((v) => v).length)} dormido · ver análisis</span></span>
+          <span class="muted"><${Icon} n="chev" /></span></a>`)}</div>`}
     </div>
     ${ins.data && html`<${Highlights} items=${ins.data.highlights} />`}
   </div>`;

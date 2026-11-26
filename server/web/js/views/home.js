@@ -75,11 +75,11 @@ export function HomeView() {
       <div class="span-6 col" style="gap:10px">
         <div class="section-title">De un vistazo</div>
         <div class="glance">
-          <${Glance} href="#/m/rhr" icon="heart" color="var(--heart)" title="FC en reposo" value=${n(m.rhr)} unit="lpm" sub=${m.rhr != null ? 'Esta noche' : 'Se mide durmiendo'} />
-          <${Glance} href="#/m/hrv" icon="wave" color="var(--heart)" title="VFC" value=${n(m.hrv)} unit="ms" sub="RMSSD durmiendo" />
+          <${Glance} href="#/m/rhr" icon="heart" color="var(--heart)" title="FC en reposo" value=${n(m.rhr ?? m.dayRestHR)} unit="lpm" sub=${restSub(m.rhr, m.dayRestHR, 'lpm', 0)} />
+          <${Glance} href="#/m/hrv" icon="wave" color="var(--heart)" title="VFC" value=${n(m.hrv ?? m.dayHRV)} unit="ms" sub=${restSub(m.hrv, m.dayHRV, 'ms', 0)} />
           <${Glance} href="#/m/activeKcal" icon="flame" color="var(--activity)" title="Energía activa" value=${n(m.activeKcal)} unit="kcal" sub=${m.kcal ? `${n(m.kcal)} en total` : 'Hoy'} />
           ${m.steps != null ? html`<${Glance} href="#/m/steps" icon="walk" color="var(--activity)" title="Pasos" value=${n(m.steps)} unit="" sub="Desde Salud" />`
-            : html`<${Glance} href="#/m/resp" icon="lungs" color="var(--resp)" title="Respiración" value=${n(m.resp, 1)} unit="rpm" sub="Durmiendo" />`}
+            : html`<${Glance} href="#/m/resp" icon="lungs" color="var(--resp)" title="Respiración" value=${n(m.resp ?? m.dayResp, 1)} unit="rpm" sub=${restSub(m.resp, m.dayResp, 'rpm', 1)} />`}
           <${Glance} href="#/m/hr" icon="live" color="var(--heart)" title="Pulsaciones" value=${strap.s.liveHR ?? n(m.avgHR)} unit="lpm" sub=${strap.s.liveHR ? 'En directo' : `Media de hoy · máx ${n(m.maxHR)}`} live=${!!strap.s.liveHR} />
           <${Glance} href="#/m/avgStress" icon="mind" color="var(--mind)" title="Estrés" value=${n(m.avgStress, 1)} unit="de 3" sub=${m.highStressMin ? `${hm(m.highStressMin)} alto` : 'En reposo'} />
         </div>
@@ -96,6 +96,10 @@ export function HomeView() {
     <a class="btn big" href="#/dia">Ver todos los datos del día</a>`}
   </div>`;
 }
+
+/** Subtitle of a resting value: the night is the reference; while awake and still Pulso also measures it. */
+const restSub = (night, day, unit, dec) => (night != null ? (day != null ? `Noche · despierto ${n(day, dec)} ${unit}` : 'Esta noche')
+  : day != null ? 'Hoy, despierto en reposo' : 'Sin datos aún');
 
 export const hmCompact = (min) => { const x = Math.round(min); return x >= 60 ? `${Math.floor(x / 60)}h ${String(x % 60).padStart(2, '0')}m` : `${x}m`; };
 
