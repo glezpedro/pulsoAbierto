@@ -445,3 +445,41 @@ export const tempLane = (data, color) => ({
 });
 /** HRV is only meaningful when still: windows with movement or implausible values are dropped. */
 export const restingHRV = (rmssd, motion) => (rmssd != null && rmssd >= 5 && rmssd <= 150 && (motion == null || motion < 60) ? rmssd : null);
+
+// ------------------------------------------------------------ fitness / fatigue / form (CTL · ATL · TSB)
+/** series: [{day, load, atl, ctl, tsb, estimated}] oldest → newest. Top: CTL (fitness) and ATL (fatigue)
+ *  lines over daily load bars; bottom: TSB (form) bars. Shared scrub cursor; onSelect(point|null). */
+export function FitnessChart({ series, height = 260, onSelect }) {
+  const [ref, W] = useWidth();
+  const [hover, setHover] = useState(null);
+  const padR = 40, padB = 18, gap = 18;
+  const iw = Math.max(10, W - padR);
+  const topH = Math.round((height - padB - gap) * 0.68), botH = height - padB - gap - topH;
+  const n = series.length;
+  const x = (i) => (n <= 1 ? iw / 2 : (i / (n - 1)) * iw);
+  const hiTop = Math.max(10, ...series.map((p) => Math.max(p.atl, p.ctl, p.load * 0.6)));
+  const yT = (v) => topH - (Math.min(v, hiTop) / hiTop) * (topH - 6);
+  const tsbAbs = Math.max(10, ...series.map((p) => Math.abs(p.tsb)));
+  const y0 = topH + gap + botH / 2;
+  const yB = (v) => y0 - (v / tsbAbs) * (botH / 2 - 2);
+  const path = (k) => series.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${yT(p[k]).toFixed(1)}`).join('');
+  const bw = Math.max(1, iw / Math.max(1, n) * 0.7);
+  const scrub = useScrub(n, (px) => Math.round((px / iw) * (n - 1)), (i) => { setHover(i); onSelect?.(i == null ? null : series[i]); });
+  const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(iw / 60))));
+  const hp = hover != null ? series[hover] : null;
+  return html`<div ref=${ref} class="hkchart">
+    <svg width=${W} height=${height} style="display:block;touch-action:pan-y" ...${scrub}>
+      ${ticks(0, hiTop, 3).map((t) => html`<g><line x1="0" x2=${iw} y1=${yT(t)} y2=${yT(t)} class="grid" /><text x=${iw + 6} y=${yT(t) + 4} class="axis">${Math.round(t)}</text></g>`)}
+      ${series.map((p, i) => (p.load > 0 ? html`<rect x=${x(i) - bw / 2} width=${bw} y=${yT(p.load * 0.6)} height=${Math.max(1, topH - yT(p.load * 0.6))} fill="var(--muted)" opacity=${p.estimated ? 0.18 : 0.32} />` : null))}
+      <path d=${path('ctl')} fill="none" stroke=${C.accent} stroke-width="2.4" />
+      <path d=${path('atl')} fill="none" stroke=${C.heart} stroke-width="1.8" />
+      <line x1="0" x2=${iw} y1=${y0} y2=${y0} class="grid" />
+      <text x=${iw + 6} y=${y0 + 4} class="axis">0</text>
+      ${series.map((p, i) => html`<rect x=${x(i) - bw / 2} width=${bw} y=${Math.min(y0, yB(p.tsb))} height=${Math.max(0.8, Math.abs(yB(p.tsb) - y0))} fill=${p.tsb >= 0 ? C.green : C.orange} opacity="0.85" />`)}
+      ${series.map((p, i) => (i % every === 0 ? html`<text x=${x(i)} y=${height - 4} class="axis" text-anchor="middle">${new Date(p.day + 'T12:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}</text>` : null))}
+      ${hp && html`<line x1=${x(hover)} x2=${x(hover)} y1="0" y2=${height - padB} class="cursor" />`}
+    </svg>
+    <div class="legend"><span><i style=${{ background: C.accent }}></i>Forma física (CTL)</span><span><i style=${{ background: C.heart }}></i>Fatiga (ATL)</span>
+      <span><i style=${{ background: C.green }}></i>Frescura (TSB +)</span><span><i style=${{ background: C.orange }}></i>Carga acumulada (TSB −)</span><span><i style="background:var(--muted)"></i>Carga del día</span></div>
+  </div>`;
+}

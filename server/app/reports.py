@@ -309,3 +309,95 @@ def journal_impact() -> list[dict]:
         if len(yes) >= 3 and len(no) >= 3:
             out.append({"key": key, "label": label, "delta": mean(yes) - mean(no), "n": len(yes), "nNo": len(no)})
     return sorted(out, key=lambda x: -abs(x["delta"]))
+
+
+# ------------------------------------------------------------------ training calendar & fitness (ATL/CTL/TSB)
+
+def _load_estimate(w: dict) -> float:
+    """Load of a session without heart rate (e.g. an old Strong workout): ~0.9 per minute, the load of a
+    moderate gym session with the strap (60 min ≈ strain 9–10). Cardio a bit higher."""
+    minutes = max(0, (w["end"] - w["start"]) / 60)
+    per_min = 1.2 if (w.get("sport") or "") in ("Carrera", "Ciclismo", "HIIT", "Correr", "Run", "Ride") else 0.9
+    return min(300.0, minutes * per_min)
+
+
+def daily_loads(frm: str, to: str) -> dict[str, dict]:
+    """Per day: training load and where it comes from. Days with strap data use the day's strain
+    (it already contains its workouts); other days add up the estimated load of their sessions."""
+    ms = metrics_map(frm, to)
+    s0, _ = day_bounds_key(frm)
+    _, e1 = day_bounds_key(to)
+    ws = [dict(r) for r in db.q("SELECT uid, source, start, end, sport, name, strain FROM workouts WHERE start >= ? AND start < ? ORDER BY start", (s0, e1))]
+    out: dict[str, dict] = {k: {"load": 0.0, "estimated": False, "workouts": []} for k in keys_between(frm, to)}
+    for w in ws:
+        k = day_key(w["start"])
+        if k in out:
+            out[k]["workouts"].append(w)
+    for k, d in out.items():
+        strain = (ms.get(k) or {}).get("strain")
+        if strain is not None:
+            d["load"] = load_from_strain(strain)
+            d["strain"] = strain
+        elif d["workouts"]:
+            d["load"] = sum(load_from_strain(w["strain"]) if w["strain"] is not None else _load_estimate(w) for w in d["workouts"])
+            d["estimated"] = any(w["strain"] is None for w in d["workouts"])
+    return out
+
+
+def day_bounds_key(key: str):
+    from .core import day_bounds
+    return day_bounds(key)
+
+
+def fitness(days: int = 180) -> dict:
+    """ATL (fatigue, 7-day time constant), CTL (fitness, 42 days) and TSB (form = CTL − ATL of the day
+    before), the impulse-response model of Banister as used by TrainingPeaks / intervals.icu. The
+    model starts 120 days earlier so the first values shown are already settled."""
+    to = today_key()
+    warm = 120
+    frm = add_days(to, -(days + warm) + 1)
+    loads = daily_loads(frm, to)
+    atl = ctl = 0.0
+    series = []
+    for i, k in enumerate(keys_between(frm, to)):
+        d = loads[k]
+        tsb = ctl - atl
+        atl += (d["load"] - atl) / 7
+        ctl += (d["load"] - ctl) / 42
+        if i >= warm:
+            series.append({"day": k, "load": round(d["load"], 1), "estimated": d["estimated"], "atl": round(atl, 1), "ctl": round(ctl, 1), "tsb": round(tsb, 1)})
+    last = series[-1] if series else None
+    state = None
+    if last and last["ctl"] > 3:
+        t = last["tsb"]
+        state = ("Muy fresco: buen momento para un test o una competición" if t > 15 else
+                 "Fresco: puedes cargar más" if t > 5 else
+                 "Equilibrado" if t > -10 else
+                 "Cargando: estás construyendo forma" if t > -30 else
+                 "Sobrecarga: conviene descansar")
+    return {"series": series, "state": state}
+
+
+def calendar(month: str) -> dict:
+    """Training calendar of a month (YYYY-MM): sessions per day and monthly summary."""
+    import calendar as _cal
+    y, m = (int(x) for x in month.split("-"))
+    frm = f"{y:04d}-{m:02d}-01"
+    to = f"{y:04d}-{m:02d}-{_cal.monthrange(y, m)[1]:02d}"
+    loads = daily_loads(frm, to)
+    days = []
+    for k in keys_between(frm, to):
+        d = loads[k]
+        days.append({"day": k, "load": round(d["load"], 1), "estimated": d["estimated"], "strain": d.get("strain"),
+                     "workouts": [{"uid": w["uid"], "name": w["name"], "sport": w["sport"], "source": w["source"], "start": w["start"],
+                                   "minutes": round((w["end"] - w["start"]) / 60), "strain": w["strain"]} for w in d["workouts"]]})
+    trained = [d for d in days if d["workouts"]]
+    # current streak of weeks with ≥ 1 session, counted back from this month's last week with data
+    weeks = {}
+    for d in trained:
+        wk = week_key(d["day"])
+        weeks[wk] = weeks.get(wk, 0) + 1
+    minutes = sum(w["minutes"] for d in trained for w in d["workouts"])
+    nweeks = len({week_key(k) for k in keys_between(frm, min(to, today_key()))}) or 1
+    return {"month": month, "days": days, "summary": {"sessions": sum(len(d["workouts"]) for d in trained), "daysTrained": len(trained),
+            "minutes": minutes, "perWeek": round(sum(len(d["workouts"]) for d in trained) / nweeks, 1)}}

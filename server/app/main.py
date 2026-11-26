@@ -305,6 +305,18 @@ async def series(frm: int, to: int, step: int = 300):
     return await engine("series", {"dataDir": str(SAMPLES_DIR), "from": frm, "to": to, "step": max(60, step)})
 
 
+@app.get("/api/training/calendar")
+async def training_calendar(month: str | None = None):
+    import re
+    month = month if month and re.fullmatch(r"\d{4}-\d{2}", month) else today_key()[:7]
+    return reports.calendar(month)
+
+
+@app.get("/api/training/fitness")
+async def training_fitness(days: int = 180):
+    return reports.fitness(min(max(days, 14), 1500))
+
+
 @app.get("/api/load")
 async def load(days: int = 90):
     ls = reports.load_series(days)

@@ -9,7 +9,7 @@ import { SyncButton, SyncProgress } from '../layout.js';
 import { strap } from '../ble/strap.js';
 import { PlanTab, HistoryTab, ProgressTab, WorkoutModal } from './training.js';
 import { zoneOf } from './live.js';
-import { RouteMap, distM, LineChart } from '../charts.js';
+import { RouteMap, distM, LineChart, FitnessChart } from '../charts.js';
 
 export const SPORTS = [
   { id: 'Carrera', icon: 'run', gps: true }, { id: 'Fuerza', icon: 'dumbbell', gps: false }, { id: 'Ciclismo', icon: 'bike', gps: true },
@@ -22,10 +22,11 @@ export function EntrenoView() {
   const [sel, setSel] = useState(q.get('w'));
   return html`<div class="page">
     <div class="topbar"><h1>Entreno</h1></div>
-    <div class="pills">${[['parati', 'Para ti'], ['hist', 'Historial'], ['plan', 'Plan'], ['prog', 'Progreso']].map(([v, l]) => html`
+    <div class="pills">${[['parati', 'Para ti'], ['cal', 'Calendario'], ['hist', 'Historial'], ['plan', 'Plan'], ['prog', 'Progreso']].map(([v, l]) => html`
       <button class=${tab === v ? 'on' : ''} onClick=${() => setTab(v)}>${l}</button>`)}</div>
     <${SyncProgress} />
     ${tab === 'parati' && html`<${ParaTi} onOpen=${setSel} />`}
+    ${tab === 'cal' && html`<${Calendario} onOpen=${setSel} />`}
     ${tab === 'hist' && html`<${HistoryTab} onOpen=${setSel} />`}
     ${tab === 'plan' && html`<${PlanTab} />`}
     ${tab === 'prog' && html`<${ProgressTab} />`}
@@ -228,5 +229,79 @@ export function SessionView() {
           </div><//>`}
       </div>
     </div>
+  </div>`;
+}
+
+// =================================================================== calendar + fitness
+const SPORT_COLOR = { Fuerza: 'var(--strain)', Carrera: 'var(--heart)', Ciclismo: 'var(--resp)', Caminata: 'var(--green)', HIIT: 'var(--orange)' };
+const monthAdd = (m, d) => { const [y, mo] = m.split('-').map(Number); const x = new Date(y, mo - 1 + d, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`; };
+
+function Calendario({ onOpen }) {
+  const thisMonth = todayKey().slice(0, 7);
+  const [month, setMonth] = useState(thisMonth);
+  const [picked, setPicked] = useState(null);
+  const [range, setRange] = useState(180);
+  const cal = useApi(`/training/calendar?month=${month}`, [month]);
+  const fit = useApi(`/training/fitness?days=${range}`, [range]);
+  const [fsel, setFsel] = useState(null);
+  useEffect(() => setPicked(null), [month]);
+  const days = cal.data?.days || [];
+  const first = days[0] ? (keyDate(days[0].day).getDay() + 6) % 7 : 0;
+  const maxLoad = Math.max(60, ...days.map((d) => d.load));
+  const sum = cal.data?.summary;
+  const pd = picked ? days.find((d) => d.day === picked) : null;
+  const series = fit.data?.series || [];
+  const last = series[series.length - 1];
+  const fp = fsel || last;
+  const title = new Date(`${month}-15T12:00:00`).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+  return html`<div class="grid">
+    <section class="card span-6">
+      <div class="row between" style="flex-wrap:nowrap">
+        <button class="btn small icon" aria-label="Mes anterior" onClick=${() => setMonth(monthAdd(month, -1))}><${Icon} n="chevl" /></button>
+        <b style="font-size:1.1rem">${title.charAt(0).toUpperCase() + title.slice(1)}</b>
+        <button class="btn small icon" aria-label="Mes siguiente" disabled=${month >= thisMonth} onClick=${() => setMonth(monthAdd(month, 1))}><${Icon} n="chev" /></button>
+      </div>
+      <div class="cal-grid">
+        ${['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d) => html`<span class="cal-h">${d}</span>`)}
+        ${Array.from({ length: first }, () => html`<span></span>`)}
+        ${days.map((d) => {
+          const has = d.workouts.length > 0;
+          const a = has ? 0.25 + 0.75 * Math.min(1, d.load / maxLoad) : 0;
+          return html`<button class=${`cal-day ${has ? 'on' : ''} ${d.day === todayKey() ? 'today' : ''} ${picked === d.day ? 'sel' : ''}`} onClick=${() => setPicked(picked === d.day ? null : d.day)}
+            style=${has ? { background: `color-mix(in srgb, var(--strain) ${Math.round(a * 100)}%, transparent)` } : null} aria-label=${`${d.day}: ${d.workouts.length} entrenos`}>
+            <span class="cd-n">${Number(d.day.slice(8))}</span>
+            ${has && html`<span class="cd-dots">${d.workouts.slice(0, 3).map((w) => html`<i style=${{ background: SPORT_COLOR[w.sport] || 'var(--accent)' }}></i>`)}</span>`}
+          </button>`;
+        })}
+      </div>
+      ${sum && html`<div class="kv-grid">
+        <div class="kv"><span>Sesiones</span><b>${sum.sessions}</b></div>
+        <div class="kv"><span>Días entrenados</span><b>${sum.daysTrained}</b></div>
+        <div class="kv"><span>Tiempo</span><b>${hm(sum.minutes)}</b></div>
+        <div class="kv"><span>Por semana</span><b>${n(sum.perWeek, 1)}</b></div>
+      </div>`}
+      ${pd && html`<div class="col" style="gap:0">
+        <span class="bh-label" style="margin-top:4px">${keyDate(pd.day).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+        ${pd.workouts.length ? pd.workouts.map((w) => html`<a class="plan-row" href="#" onClick=${(e) => { e.preventDefault(); onOpen(w.uid); }}>
+          <span class="pr-ic" style=${{ '--cat': SPORT_COLOR[w.sport] || 'var(--accent)' }}><${Icon} n=${(SPORTS.find((s) => s.id === w.sport) || {}).icon || 'dumbbell'} size=${16} /></span>
+          <span class="col grow" style="gap:0"><b>${w.name}</b><span class="tiny muted">${hhmm(w.start)} · ${hm(w.minutes)} · ${w.source === 'strong' ? 'Strong' : w.source === 'strava' ? 'Strava' : w.source === 'live' ? 'En directo' : w.source === 'strap' ? 'Pulsera' : w.source}</span></span>
+          <span class="col" style="gap:0;align-items:flex-end"><b style="color:var(--strain)">${w.strain != null ? n(w.strain, 1) : '–'}</b><span class="tiny muted">esfuerzo</span></span></a>`)
+          : html`<div class="small muted" style="padding:8px 0">Día de descanso.</div>`}
+        ${pd.estimated && html`<div class="tiny faint">Carga estimada por la duración (sin datos de la pulsera ese día).</div>`}
+      </div>`}
+    </section>
+    <section class="card span-6">
+      <div class="card-h"><h2 style="color:var(--fg)">Forma, fatiga y frescura</h2>
+        <div class="seg">${[[90, '3M'], [180, '6M'], [365, '1A'], [1500, 'Todo']].map(([v, l]) => html`<button class=${range === v ? 'on' : ''} onClick=${() => setRange(v)}>${l}</button>`)}</div></div>
+      ${!fit.data ? html`<div class="small muted">Cargando…</div>` : !series.some((p) => p.load > 0) ? html`<div class="small muted">Sin entrenos en este periodo.</div>` : html`
+        <div class="normal-trio">
+          <div><b style="color:var(--accent)">${n(fp.ctl)}</b><span>Forma física (CTL)</span></div>
+          <div><b style="color:var(--heart)">${n(fp.atl)}</b><span>Fatiga (ATL)</span></div>
+          <div><b style=${{ color: fp.tsb >= 0 ? 'var(--green)' : 'var(--orange)' }}>${fp.tsb > 0 ? '+' : ''}${n(fp.tsb)}</b><span>Frescura (TSB)</span></div>
+        </div>
+        <div class="small" style="text-align:center">${fsel ? keyDate(fsel.day).toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : fit.data.state || ''}</div>
+        <${FitnessChart} series=${series} onSelect=${setFsel} />
+        <div class="tiny faint">Modelo de Banister, como TrainingPeaks o intervals.icu: la <b>fatiga</b> (ATL) es tu carga media de ~7 días, la <b>forma física</b> (CTL) la de ~42 días y la <b>frescura</b> (TSB) su diferencia. TSB muy negativo = mucha carga acumulada; positivo = descansado. Los días sin pulsera (entrenos antiguos de Strong) usan una carga estimada por la duración.</div>`}
+    </section>
   </div>`;
 }

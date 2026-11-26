@@ -454,6 +454,18 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 0.88rem; font-var
 .stepper b { min-width: 30px; text-align: center; }
 .habit.on .stepper { background: color-mix(in srgb, var(--mind) 16%, transparent); }
 
+/* ---------- calendario de entrenos ---------- */
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.cal-h { text-align: center; font-size: 0.72rem; color: var(--muted); font-weight: 600; }
+.cal-day { aspect-ratio: 1; border-radius: 12px; border: none; background: var(--fill); color: var(--fg); display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 3px; cursor: pointer; padding: 0; }
+.cal-day.on { color: #fff; font-weight: 700; }
+.cal-day.today { box-shadow: 0 0 0 2px var(--accent); }
+.cal-day.sel { outline: 2px solid var(--fg); outline-offset: 1px; }
+.cd-n { font-size: 0.85rem; }
+.cd-dots { display: flex; gap: 2px; }
+.cd-dots i { width: 5px; height: 5px; border-radius: 50%; display: block; box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
+
 /* ---------- Bienestar ---------- */
 .well-tile { flex-direction: row; align-items: center; gap: 12px; color: inherit; padding: 13px 14px; }
 
