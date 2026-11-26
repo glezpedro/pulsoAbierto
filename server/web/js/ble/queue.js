@@ -120,6 +120,7 @@ export async function uploadChunk(rec, timeoutMs = 20000) {
 }
 
 let flushing = null;
+const UPLOAD_PARALLEL = 4;
 
 /** Uploads everything still pending (raw chunks that could not be sent during the download, legacy
  *  chunks and events). Returns the number of records the server stored. */
@@ -128,16 +129,26 @@ export function flush(onProgress) {
   flushing = (async () => {
     let total = 0;
     try {
+      // raw chunks: UPLOAD_PARALLEL at a time (each one is independent and the server ignores repeats),
+      // so the round trip to the server stops setting the pace of the download
       for (;;) {
-        const list = await queue.pendingRaw(20);
+        const list = await queue.pendingRaw(UPLOAD_PARALLEL * 5);
         if (!list.length) break;
-        for (const rec of list) {
-          const res = await uploadChunk(rec);
-          if (!res.rawSaved) throw new Error('el servidor no guardó el bloque');
-          await queue.markUploaded(rec.id, res);
-          total += res.stored || 0;
-          onProgress?.(total);
-        }
+        let i = 0, failure = null;
+        const worker = async () => {
+          while (i < list.length && !failure) {
+            const rec = list[i++];
+            try {
+              const res = await uploadChunk(rec);
+              if (!res.rawSaved) throw new Error('el servidor no guardó el bloque');
+              await queue.markUploaded(rec.id, res);
+              total += res.stored || 0;
+              onProgress?.(total);
+            } catch (e) { failure = failure || e; }
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(UPLOAD_PARALLEL, list.length) }, worker));
+        if (failure) throw failure;
       }
       for (;;) {
         const list = await queue.chunks(20);

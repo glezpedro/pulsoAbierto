@@ -100,10 +100,19 @@ def upsert_activities(rep: dict) -> None:
             hooks.workout_detected(a)
 
 
+QUIET_SECONDS = 8   # wait for the upload to go quiet: during a sync every chunk marks the day dirty
+
+
 async def worker() -> None:
     while True:
         await _event.wait()
-        _event.clear()
+        # debounce: re-analysing the day after every uploaded chunk only slows the sync down
+        while True:
+            _event.clear()
+            try:
+                await asyncio.wait_for(_event.wait(), timeout=QUIET_SECONDS)
+            except asyncio.TimeoutError:
+                break
         rows = db.q("SELECT day_key FROM days WHERE dirty=1 ORDER BY day_key")
         if not rows:
             continue

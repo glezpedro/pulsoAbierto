@@ -20,7 +20,9 @@ const withTimeout = (p, ms, msg) => new Promise((resolve, reject) => {
 });
 const nowS = () => Date.now() / 1000;
 const fmtTs = (ts) => (ts == null ? '?' : `${new Date(ts * 1000).toLocaleString('es-ES')} (${ts})`);
-const CLOCK_TOLERANCE = 60;          // seconds of drift accepted without setting the clock
+const CLOCK_TOLERANCE = 60;
+const UPLOAD_MAX_BEHIND = 40;          // chunks saved on the phone but not yet on the server before pausing
+const UPLOAD_BEHIND = 'El servidor no responde y ya hay muchos bloques guardados en el móvil sin subir. La descarga se detiene aquí: lo descargado está a salvo en el móvil y se subirá en cuanto haya conexión; lo demás sigue en la pulsera.';          // seconds of drift accepted without setting the clock
 const MAX_FRAMES_PER_CHUNK = 5000;   // safety cap for non-history frames kept for diagnosis
 
 export const CONN = {
@@ -549,10 +551,7 @@ class Strap extends EventTarget {
       } else if (rtc) {
         this.log('Estos registros internos son de antes de ponerle la hora: durante ese tiempo la pulsera no guardó datos («RTC timestamp invalid»). Ahora ya tiene la hora y vuelve a grabar.', 'warn');
       }
-      let res;
-      try { res = await uploadChunk(rec); } catch (e) { return this.stopHistory(`No se pudo subir un bloque de registros internos (${e.message}). NO se confirma.`); }
-      if (!res.rawSaved) return this.stopHistory('El servidor no guardó un bloque de registros internos: NO se confirma.');
-      await queue.markUploaded(id, res).catch(() => {});
+      if (!(await this.uploadKeepsUp())) return this.stopHistory(UPLOAD_BEHIND);
       if (!m.ack || this.stopping) return;
       const r = await this.send(CMD.historyResult, payload.ack(m.ack));
       this.set({ chunks: this.s.chunks + 1 });
@@ -563,10 +562,7 @@ class Strap extends EventTarget {
     // 2b) only records of a version without heart rate (v25…) plus logs: no samples by design. Kept raw
     //     (phone + server) and acknowledged, like the console-log chunks, so the sync keeps going.
     if (!samples.length && hist.length && stats.nonHR === hist.length) {
-      let res;
-      try { res = await uploadChunk(rec); } catch (e) { return this.stopHistory(`No se pudo subir un bloque (${e.message}). NO se confirma.`); }
-      if (!res.rawSaved) return this.stopHistory('El servidor no guardó un bloque: NO se confirma.');
-      await queue.markUploaded(id, res).catch(() => {});
+      if (!(await this.uploadKeepsUp())) return this.stopHistory(UPLOAD_BEHIND);
       if (!m.ack || this.stopping) return;
       const r = await this.send(CMD.historyResult, payload.ack(m.ack));
       this.set({ chunks: this.s.chunks + 1 });
@@ -592,29 +588,56 @@ class Strap extends EventTarget {
     }
     if (stats.tooOld || stats.future) this.log(`En el bloque hay ${stats.tooOld + stats.future} registros con fecha imposible (${stats.tooOld} antiguos, ${stats.future} futuros): no se guardan como datos, pero quedan en crudo.`, 'warn');
 
-    // 3) server: raw chunk + records
-    let res;
-    try { res = await uploadChunk(rec); }
-    catch (e) { return this.stopHistory(`No se pudo subir el bloque al servidor (${e.message}). NO se ha confirmado: sigue en la pulsera y guardado en el móvil.`); }
-    const reasons = res.reasons || {};
-    const reasonsTxt = [reasons.invalid && `${reasons.invalid} con fecha imposible`, reasons.future && `${reasons.future} futuros`,
-      reasons.beforeFilter && `${reasons.beforeFilter} anteriores al filtro de segunda mano`, reasons.duplicate && `${reasons.duplicate} ya guardados`].filter(Boolean).join(', ');
-    if (!res.rawSaved) return this.stopHistory('El servidor no guardó el bloque en crudo: NO se confirma.');
-    // accepted = stored now, already stored before (re-sent chunk) or deliberately filtered (previous owner)
-    if ((res.stored || 0) + (reasons.beforeFilter || 0) + (reasons.duplicate || 0) < 1 && !res.duplicate) {
-      return this.stopHistory(`El servidor no guardó ningún registro del bloque${reasonsTxt ? ` (${reasonsTxt})` : ''}. NO se ha confirmado: sigue en la pulsera.`);
-    }
-    await queue.markUploaded(id, res).catch(() => {});
+    // 3) the chunk is safe on the phone (raw + records, IndexedDB). It is acknowledged now and uploaded
+    //    to the server in the background, in order: waiting for the server round trip before every
+    //    acknowledgement made the download ~4× slower (≈ 2 s per 45 s of data). If the server falls more
+    //    than UPLOAD_MAX_BEHIND chunks behind (no connection), the download pauses and then stops: what
+    //    is not uploaded stays on the phone and is sent the next time.
+    if (!(await this.uploadKeepsUp())) return this.stopHistory(UPLOAD_BEHIND);
 
-    // 4) everything is safe → acknowledge (the strap may now free this memory)
+    // 4) acknowledge (the strap may now free this memory)
     if (!m.ack) { this.log('El bloque no trae código de confirmación: guardado, pero la pulsera lo volverá a enviar.', 'warn'); return; }
     if (this.stopping) return;
     const r = await this.send(CMD.historyResult, payload.ack(m.ack));
-    const dup = res.duplicate ? (res.stored || 0) : (reasons.duplicate || 0);
-    this.set({ chunks: this.s.chunks + 1, records: this.s.records + (res.duplicate ? 0 : (res.stored || 0)),
-      discarded: this.s.discarded + Math.max(0, (res.discarded || 0) - dup), note: note || this.s.note });
-    this.log(`Bloque confirmado: ${samples.length} válidos, ${res.stored || 0} guardados${res.discarded ? `, ${res.discarded} descartados (${reasonsTxt})` : ''}${res.duplicate ? ' (ya estaba en el servidor)' : ''} · ${note} · respuesta ${r?.result ?? 'ninguna'}`);
+    this.set({ chunks: this.s.chunks + 1, records: this.s.records + samples.length, note: note || this.s.note });
+    this.log(`Bloque confirmado: ${samples.length} registros guardados en el móvil · ${note} · respuesta ${r?.result ?? 'ninguna'}`);
     queue.count().then((n) => this.set({ pending: n })).catch(() => {});
+  }
+
+  /** Background upload of what is saved on the phone (single loop, in order). */
+  kickUpload() {
+    if (this.uploading) return;
+    if (this.uploadErrorAt && Date.now() - this.uploadErrorAt < 3000) return;   // back off after a failure
+    this.uploading = flush((t) => this.set({ uploaded: t }))
+      .then(() => { this.uploadError = null; this.uploadErrorAt = null; })
+      .catch((e) => { this.uploadError = e.message || String(e); this.uploadErrorAt = Date.now(); })
+      .finally(async () => {
+        this.uploading = null;
+        const n = await queue.pendingRawCount().catch(() => 0);
+        this.set({ pending: n });
+        // more chunks arrived meanwhile (or a transient error): keep going while downloading
+        if (n && this.historyActive) setTimeout(() => this.kickUpload(), this.uploadError ? 3100 : 0);
+      });
+  }
+
+  /** Starts the upload and, if the server is more than UPLOAD_MAX_BEHIND chunks behind, waits for it to
+   *  catch up (up to ~60 s without progress). false = the server is not keeping up: stop downloading. */
+  async uploadKeepsUp() {
+    this.kickUpload();
+    let n = await queue.pendingRawCount().catch(() => 0);
+    let last = n, stalled = 0;
+    while (n > UPLOAD_MAX_BEHIND) {
+      if (this.stopping) return false;
+      this.set({ pending: n, uploadWait: true });
+      await sleep(500);
+      this.kickUpload();
+      n = await queue.pendingRawCount().catch(() => n);
+      stalled = n < last ? 0 : stalled + 1;
+      last = n;
+      if (stalled > 120) { this.set({ uploadWait: false }); return false; }
+    }
+    if (this.s.uploadWait) this.set({ uploadWait: false });
+    return true;
   }
 
   finishHistory(complete) {
@@ -625,12 +648,13 @@ class Strap extends EventTarget {
     const p = { conn: this.device?.gatt?.connected ? 'ready' : 'disconnected', prog: null };
     if (complete) { localStorage.setItem('pulso.lastSync', String(now)); p.lastSync = now; }
     this.set(p);
-    this.log(`Descarga ${complete ? 'completa' : 'terminada'}: ${this.s.records} registros guardados en el servidor, ${this.s.received} recibidos, ${this.s.chunks} bloques confirmados en ${Math.round((now - (this.s.syncStarted || now)) / 1000)} s`);
+    this.log(`Descarga ${complete ? 'completa' : 'terminada'}: ${this.s.records} registros guardados, ${this.s.received} recibidos, ${this.s.chunks} bloques confirmados en ${Math.round((now - (this.s.syncStarted || now)) / 1000)} s`);
     this.releaseWake();
     this.upload();
   }
 
   async upload() {
+    this.uploadErrorAt = null;
     try {
       const n = await flush((t) => this.set({ uploaded: t }));
       const pending = await queue.count();
