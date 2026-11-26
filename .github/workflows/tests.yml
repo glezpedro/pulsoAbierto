@@ -1,0 +1,60 @@
+name: Tests
+
+# Comprueba cada cambio: servidor (Python), protocolo Bluetooth de la web (JavaScript) y motor de
+# análisis (Swift en Linux, el mismo que usa el servidor en Docker). Gratis en repositorios públicos.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  servidor:
+    name: Servidor (Python)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: server/requirements.txt
+      - name: Dependencias
+        run: pip install -r server/requirements.txt
+      - name: Tests
+        working-directory: server
+        env:
+          PULSO_NO_BACKGROUND: "1"
+        run: |
+          for t in tests/test_*.py; do
+            echo "::group::$t"
+            # cada archivo en su propio proceso y con su propia carpeta de datos
+            PULSO_DATA="$(mktemp -d)" python -m unittest -v "tests.$(basename "$t" .py)"
+            echo "::endgroup::"
+          done
+
+  web:
+    name: Web (protocolo de la pulsera)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Tests del protocolo
+        run: node --test server/tests/protocol.test.mjs
+      - name: Sintaxis de todos los módulos
+        run: for f in $(find server/web/js -name '*.js'); do node --check "$f"; done
+
+  motor:
+    name: Motor de análisis (Swift, Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests de WhoopKit
+        working-directory: Packages/WhoopKit
+        run: swift test
+      - name: Compilar pulso-engine
+        working-directory: Packages/WhoopKit
+        run: swift build -c release --product pulso-engine
