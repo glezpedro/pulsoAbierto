@@ -70,23 +70,34 @@ public enum StrongImporter {
         let delim: Character = firstLine.filter { $0 == ";" }.count > firstLine.filter { $0 == "," }.count ? ";" : ","
         let rows = CSV.parse(clean, delimiter: delim)
         guard let header = rows.first else { throw ImportError.empty }
-        let h = header.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
-        func col(_ names: String...) -> Int? { names.lazy.compactMap { n in h.firstIndex(of: n) }.first }
-        guard let cDate = col("date", "fecha"), let cEx = col("exercise name", "exercise", "ejercicio") else {
-            throw ImportError.missingColumns(["Date", "Exercise Name"])
+        // Strong exports the header in the app's language: compare without case, accents or punctuation
+        // («Nombre del ejercicio», «Rep.», «Peso (kg)»…).
+        func norm(_ x: String) -> String {
+            x.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+                .replacingOccurrences(of: "(kg)", with: "").replacingOccurrences(of: "(lbs)", with: "").replacingOccurrences(of: "(km)", with: "")
+                .filter { $0.isLetter || $0.isNumber || $0 == " " }
+                .split(separator: " ").joined(separator: " ")
         }
-        let cName = col("workout name", "nombre del entrenamiento")
-        let cDur = col("duration", "workout duration", "duración")
-        let cOrder = col("set order", "set", "serie")
-        let cW = col("weight", "weight (kg)", "weight (lbs)", "peso")
-        let cReps = col("reps", "repeticiones")
-        let cDist = col("distance", "distance (km)", "distancia")
-        let cSec = col("seconds", "segundos")
-        let cNotes = col("notes", "notas")
-        let cWNotes = col("workout notes")
+        let h = header.map(norm)
+        func col(_ names: String...) -> Int? { names.lazy.compactMap { n in h.firstIndex(of: norm(n)) }.first }
+        guard let cDate = col("date", "fecha", "data", "datum"),
+              let cEx = col("exercise name", "exercise", "nombre del ejercicio", "ejercicio", "nome do exercicio", "exercicio",
+                            "nom de lexercice", "exercice", "ubungsname", "ubung", "nome esercizio", "esercizio") else {
+            throw ImportError.missingColumns(["Date / Fecha", "Exercise Name / Nombre del ejercicio"])
+        }
+        let cName = col("workout name", "nombre del entrenamiento", "nombre de entrenamiento", "nome do treino", "nom de lentrainement",
+                        "trainingsname", "nome allenamento")
+        let cDur = col("duration", "workout duration", "duracion", "duracao", "duree", "dauer", "durata")
+        let cOrder = col("set order", "set", "orden de la serie", "serie", "ordem da serie", "ordre de la serie", "satzreihenfolge", "ordine serie")
+        let cW = col("weight", "peso", "poids", "gewicht")
+        let cReps = col("reps", "rep", "repeticiones", "repeticoes", "repetitions", "wiederholungen", "ripetizioni")
+        let cDist = col("distance", "distancia", "distancia", "entfernung", "distanza")
+        let cSec = col("seconds", "segundos", "secondes", "sekunden", "secondi")
+        let cNotes = col("notes", "notas", "notizen", "note")
+        let cWNotes = col("workout notes", "notas del entrenamiento", "notas do treino", "notes de lentrainement", "trainingsnotizen", "note allenamento")
         let cRPE = col("rpe")
-        let cWUnit = col("weight unit")
-        let cDUnit = col("distance unit")
+        let cWUnit = col("weight unit", "unidad de peso")
+        let cDUnit = col("distance unit", "unidad de distancia")
         let headerUnitLb = header.contains { $0.lowercased().contains("lbs") }
 
         var grouped: [String: StrongWorkout] = [:]

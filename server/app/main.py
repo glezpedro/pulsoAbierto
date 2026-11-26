@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import analysis, battery, db, hooks, raw, reports, strava, telegram
 from .config import ALLOWED_LOGINS, DB_PATH, DISABLE_BACKGROUND, RAW_DIR, SAMPLES_DIR, WEB_DIR
-from .core import (EngineError, add_days, append_samples_detail, remove_samples, day_bounds, day_key, engine, hr_max, local, now, physio,
+from .core import (EngineError, add_days, append_samples_detail, remove_samples, day_bounds, day_key, engine, has_samples_for, hr_max, local, now, physio,
                    profile, reset_sample_cache, sample_stats, secret, settings, today_key, week_key, bmr, DEFAULT_PROFILE, DEFAULT_SETTINGS)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -514,7 +514,7 @@ async def import_strong_text(text: str) -> dict:
               (uid, "strong", start, end, "Fuerza", sw["name"], strain, avg, mx, kcal, sw.get("notes", ""), zones, json.dumps(sw), now()))
         added += 1
         new_names.append(f"{sw['name']} ({local(start).strftime('%d/%m')})")
-        if strain is None:
+        if strain is None and has_samples_for(day_key(start)):   # only days with strap data (not 2022 workouts…)
             try:
                 await recompute(uid)
             except Exception:

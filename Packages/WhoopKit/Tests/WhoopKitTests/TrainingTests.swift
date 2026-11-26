@@ -29,6 +29,27 @@ final class TrainingTests: XCTestCase {
         XCTAssertEqual(ExerciseLibrary.muscle(forStrongName: "Lat Pulldown (Machine)"), .back)
     }
 
+    /// Strong set to Spanish exports the header in Spanish and the duration as «2 h 10 min».
+    func testStrongSpanishExport() throws {
+        let csv = """
+        Fecha,Nombre de entrenamiento,Duración,Nombre del ejercicio,Orden de la serie,Peso,Rep.,Distancia,Segundos,Notas,Notas del entrenamiento,RPE
+        2022-08-15 09:20:00,"1",2 h 10 min,"Bent Over Row (Barbell)",1,60.0,15.0,0,0.0,"","",
+        2022-08-15 09:20:00,"1",2 h 10 min,"Bent Over Row (Barbell)",2,60.0,12.0,0,0.0,,,8
+        2022-08-17 18:00:00,"Pierna",55 min,"Squat (Barbell)",1,100.0,5.0,0,0.0,,"buena sesión",
+        """
+        let w = try StrongImporter.parse(csv)
+        XCTAssertEqual(w.count, 2)
+        XCTAssertEqual(w[0].name, "1")
+        XCTAssertEqual(w[0].durationSeconds, 7800)
+        XCTAssertEqual(w[0].sets.count, 2)
+        XCTAssertEqual(w[0].sets[1].reps, 12)
+        XCTAssertEqual(w[0].sets[1].setOrder, 2)
+        XCTAssertEqual(w[0].sets[1].rpe, 8)
+        XCTAssertEqual(w[1].sets[0].weightKg, 100)
+        XCTAssertEqual(w[1].durationSeconds, 3300)
+        XCTAssertEqual(w[1].notes, "buena sesión")
+    }
+
     func testStrongSemicolonAndPounds() throws {
         let csv = "Workout #;Date;Workout Name;Duration (sec);Exercise Name;Set Order;Weight;Weight Unit;Reps;RPE;Distance;Distance Unit;Seconds;Notes;Workout Notes\n" +
                   "1;2026-11-20 18:05:12;Push;3600;Bench Press (Barbell);1;185;lbs;5;;;;;;\n"
