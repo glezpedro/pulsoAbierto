@@ -32,16 +32,25 @@ la noche, **a qué hora te acuestas y te levantas cuando mejor te recuperas**, �
 social, cronotipo, deuda de sueño y hora recomendada para acostarte.
 
 **Entreno** — sesiones en directo con FC, zonas, esfuerzo y calorías; al aire libre, **ruta GPS** dibujada con tus
-propios puntos (sin mapas de terceros), distancia, ritmo y **exportación GPX**. Entrenos marcados a posteriori (eliges deporte y horas y el pulso sale de la
-pulsera; nunca se crean solos), importación de **Strong** y **Strava** (también la exportación completa en .zip) (y subida a Strava con la curva de FC), planes periodizados que se adaptan a tu
-recuperación, progreso de 1RM y carga de entrenamiento (agudo/crónico).
+propios puntos (sin mapas de terceros), distancia, ritmo y **exportación GPX**. Entrenos marcados a posteriori
+(eliges deporte y horas y el pulso sale de la pulsera; nunca se crean solos), importación de **Strong** y **Strava**
+(también la exportación completa en .zip) y subida a Strava con la curva de FC, calendario con forma, fatiga y frescura
+(CTL/ATL/TSB), planes periodizados que se adaptan a tu recuperación y progreso de 1RM. **Modo banda de pecho**: la
+pulsera emite tu FC como un sensor Bluetooth estándar para Strava, Zwift, las máquinas del gimnasio o un Garmin.
 
 **Bienestar** — estrés del día, respiración guiada con biofeedback de VFC, medición de VFC matinal de 2 minutos,
 diario de hábitos con su impacto real, medidas corporales y despertador en la pulsera (también semanal).
 
+**Comparar** — dos periodos lado a lado (esta semana y la anterior, los últimos 7 días frente a tus 28 anteriores, este
+mes y el anterior o las fechas que quieras), marcando solo los cambios claros frente a tu variación normal, y **qué
+influye en ti**: entrenar fuerte o tarde, acostarte tarde, dormir poco, siestas, estrés y hábitos frente a tu noche y
+tu mañana siguientes.
+
 **Y además** — informe semanal y avisos por **Telegram**, envío de sueño y frecuencia cardiaca a la app **Salud** del
 iPhone con un Atajo, batería con estimación de autonomía, copia en crudo de cada bloque descargado (se puede volver a
-leer si cambia el formato), modo demostración, tema oscuro o claro y exportación de todos tus datos.
+leer si cambia el formato), sincronización automática mientras la app está abierta, **copia de seguridad completa**
+en un .zip (que un Atajo puede guardar sola cada semana en iCloud), modo demostración, tema oscuro o claro y
+exportación de todos tus datos. Tests automáticos en GitHub Actions (servidor, protocolo y motor).
 
 ## Cómo funciona
 

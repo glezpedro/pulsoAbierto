@@ -1,5 +1,22 @@
 # Historial de cambios
 
+## 27 de noviembre de 2026
+
+- **Sincronización automática**: al conectar, al volver a Bluefy si la pulsera sigue conectada y cada 10 minutos
+  mientras la app está abierta (descargas cortas en lugar de una larga por la mañana). Se puede desactivar en Pulsera;
+  nunca durante una sesión en directo.
+- **Modo banda de pecho**: la pulsera emite tu FC como un sensor Bluetooth estándar (Strava, Zwift, gimnasio, Garmin…)
+  durante 1, 2 o 4 horas o hasta que lo quites, aunque Pulso esté cerrado; aviso en Inicio mientras está activo y se
+  apaga solo en la siguiente conexión si la hora de fin pasó con Bluefy cerrado.
+- **Comparar**: dos periodos lado a lado (con «mejor» o «peor» solo cuando la diferencia es clara frente a tu variación
+  diaria) y **qué influye en ti**: entrenar fuerte o tarde, acostarte después de las 00:30, dormir menos de 7 h,
+  siestas, estrés y cada hábito del diario frente a la recuperación, la VFC, la FC en reposo y el sueño.
+- **Copia de seguridad completa** en .zip (base de datos sin claves, muestras y bloques en crudo, con instrucciones para
+  restaurar), con la fecha de la última copia descargada, Atajo para guardarla sola cada semana en iCloud y aviso por
+  Telegram si pasa más de un mes sin copia fuera del servidor.
+- **Tests automáticos en GitHub** (servidor en Python, protocolo de la pulsera y motor Swift en Linux).
+- Guardar un entreno marcado ya no falla si aún no hay datos de la pulsera de ese rato.
+
 ## 26 de noviembre de 2026
 
 - **Importar la exportación de Strava** (el .zip de strava.com › Ajustes › Mi cuenta): cada actividad con su ruta GPS,
