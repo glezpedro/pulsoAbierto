@@ -50,7 +50,7 @@ class Strap extends EventTarget {
       chunks: 0,        // chunks acknowledged to the strap
       unconfirmed: 0,   // chunks NOT acknowledged (they stay on the strap)
       pending: 0, uploaded: 0, note: '',
-      liveHR: null, liveRR: [], liveOn: false, lastSync: Number(localStorage.getItem('pulso.lastSync') || 0) || null,
+      liveHR: null, liveRR: [], liveOn: false, broadcastUntil: readBroadcast(), lastSync: Number(localStorage.getItem('pulso.lastSync') || 0) || null,
       error: null, log: [], raw: false, rawCount: 0, syncStarted: null,
       prog: null,   // { firstTs, lastTs, startedAt, pct, etaSec, rate } while downloading history
     };
@@ -219,6 +219,7 @@ class Strap extends EventTarget {
     if (lvl != null) { this.set({ battery: lvl }); this.postBattery({ battery: lvl, charging: this.s.charging, mv: null, source: 'lectura' }); }
     await this.readAlarm();
     await this.applyAlarmSchedule().catch(() => {});
+    await this.applyBroadcast().catch(() => {});
     this.set({ conn: 'ready' });
     this.postDevice();
     // Battery readings every 60 s while connected: they feed the time-left / time-to-full estimates.
@@ -787,7 +788,53 @@ class Strap extends EventTarget {
   }
 
   // ------------------------------------------------------------ actions
-  async setLive(on) { await this.send(CMD.toggleGenericHR, [on ? 1 : 0]); this.set({ liveOn: on }); if (!on) this.set({ liveHR: null }); }
+  /** Live heart rate for a screen (session, HRV, stress…). Leaving the screen turns it off, unless the
+   *  chest-strap mode is on: then the strap keeps broadcasting for the other apps. */
+  async setLive(on) {
+    this.liveWanted = on;
+    if (!on && this.broadcastActive()) return;
+    await this.send(CMD.toggleGenericHR, [on ? 1 : 0]);
+    this.set({ liveOn: on });
+    if (!on) this.set({ liveHR: null });
+  }
+
+  // ------------------------------------------------------------ chest-strap mode (standard BLE heart rate)
+  // With TOGGLE_GENERIC_HR_PROFILE on, the strap shows up as an ordinary Bluetooth heart-rate sensor:
+  // Strava, Zwift, gym machines, bike computers or a Garmin can read it while Pulso is closed. The strap
+  // keeps the mode until it is told otherwise, so the end time is applied on the next connection if
+  // Bluefy was closed when it passed. localStorage pulso.hrBroadcast: 0 off · -1 until turned off ·
+  // -2 turn off at the next connection · otherwise the end time (ms).
+  broadcastActive() { const u = readBroadcast(); return u === -1 || u > Date.now(); }
+  async setBroadcast(minutes) {
+    const until = !minutes ? 0 : minutes < 0 ? -1 : Date.now() + minutes * 60000;
+    if (!until && !this.connected) { writeBroadcast(-2); this.set({ broadcastUntil: 0 }); return; }
+    writeBroadcast(until);
+    this.set({ broadcastUntil: until });
+    if (this.connected) {
+      await this.send(CMD.toggleGenericHR, [until || this.liveWanted ? 1 : 0]);
+      this.set({ liveOn: !!until || !!this.liveWanted });
+      this.log(until ? `Modo banda de pecho activado${until > 0 ? ` hasta las ${new Date(until).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}` : ''}` : 'Modo banda de pecho desactivado');
+    }
+    this.scheduleBroadcastEnd();
+  }
+  scheduleBroadcastEnd() {
+    clearTimeout(this.bcTimer);
+    const u = readBroadcast();
+    if (u > 0) this.bcTimer = setTimeout(() => { if (readBroadcast() === u) this.setBroadcast(0).catch(() => {}); }, Math.min(2 ** 31 - 1, Math.max(0, u - Date.now()) + 500));
+  }
+  async applyBroadcast() {
+    const u = readBroadcast();
+    if (this.broadcastActive()) {
+      await this.send(CMD.toggleGenericHR, [1]);
+      this.set({ liveOn: true, broadcastUntil: u });
+      this.scheduleBroadcastEnd();
+    } else if (u !== 0) {             // ended (or was turned off) while Bluefy was closed
+      await this.send(CMD.toggleGenericHR, [0]);
+      writeBroadcast(0);
+      this.set({ liveOn: false, broadcastUntil: 0 });
+      this.log('Modo banda de pecho terminado: la pulsera deja de emitir la FC.');
+    }
+  }
   async buzz() { await this.send(CMD.runHaptics, payload.haptics()); await this.send(CMD.runAlarm, [1]); }
   async setAlarm(date) {
     const r = await this.send(CMD.setAlarm, payload.alarm(date));
@@ -853,6 +900,8 @@ class Strap extends EventTarget {
 }
 
 export { nextAlarm };
+function readBroadcast() { try { return Number(localStorage.getItem('pulso.hrBroadcast') || 0) || 0; } catch { return 0; } }
+function writeBroadcast(v) { try { localStorage.setItem('pulso.hrBroadcast', String(v)); } catch { /* private mode */ } }
 const n1 = (x) => (Math.round(x * 10) / 10).toLocaleString('es-ES');
 
 export const strap = new Strap();
@@ -865,11 +914,25 @@ let lastAutoTry = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   if (strap.device && !strap.device.gatt?.connected && strap.connected) strap.onDisconnect();
+  if (strap.connected) setTimeout(() => autoSync(3 * 60000), 1500);     // still linked: fetch what was recorded meanwhile
   if (!strap.connected && strap.s.conn === 'idle' && Date.now() - lastAutoTry > 20000) {
     lastAutoTry = Date.now();
     setTimeout(() => strap.autoConnect().catch(() => {}), 700);
   }
 });
+// Sincronización automática: mientras la app está abierta y conectada, descarga lo nuevo cada 10 min
+// (bloques pequeños: la pantalla siempre al día y nunca una descarga larga de golpe). No durante una
+// sesión en directo ni si se desactiva en Pulsera.
+export const AUTO_SYNC_MIN = 10;
+export const autoSyncEnabled = () => { try { return localStorage.getItem('pulso.autoSync') !== 'off'; } catch { return true; } };
+function autoSync(minAge) {
+  if (!autoSyncEnabled() || document.visibilityState !== 'visible') return;
+  if (strap.s.conn !== 'ready' || strap.historyActive || strap.liveWanted) return;
+  if (Date.now() - (strap.s.lastSync || 0) < minAge) return;
+  strap.log('Sincronización automática');
+  strap.syncHistory().catch(() => {});
+}
+setInterval(() => autoSync(AUTO_SYNC_MIN * 60000), 60000);
 // Vigilante: ningún estado de conexión puede quedarse colgado más de 100 s.
 let stuckSince = 0;
 setInterval(() => {

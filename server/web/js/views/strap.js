@@ -2,7 +2,7 @@ import { html, useState } from '../../vendor/preact-htm.js';
 import { useApi, useStore, store, api, toast, n, ago, download, useEventTarget, dateTime, C } from '../core.js';
 import { Card, Stat, Spinner, ChartBox, timeX } from '../ui.js';
 import { Page, SyncButton } from '../layout.js';
-import { strap, CONN, CONNECT_HELP, REPAIR_HELP } from '../ble/strap.js';
+import { strap, CONN, CONNECT_HELP, REPAIR_HELP, AUTO_SYNC_MIN, autoSyncEnabled } from '../ble/strap.js';
 import { Icon } from '../icons.js';
 import { AlarmControl } from './alarm.js';
 
@@ -32,17 +32,18 @@ export function StrapView() {
       <${Card} span="7" title="Acciones" icon=${html`<${Icon} n="bt" />`}>
         <div class="row">
           <button class="btn" disabled=${!strap.connected} onClick=${() => strap.syncHistory()}><${Icon} n="sync" />Descargar historial</button>
-          <button class="btn" disabled=${!strap.connected} onClick=${() => strap.setLive(!s.liveOn)}><${Icon} n="heart" />${s.liveOn ? 'Desactivar' : 'Activar'} FC por Bluetooth estándar</button>
           <button class="btn" disabled=${!strap.connected} onClick=${() => strap.buzz()}>Hacer vibrar</button>
           <button class="btn" disabled=${!strap.connected} onClick=${() => strap.disconnect()}>Desconectar</button>
           <button class="btn danger" onClick=${() => strap.forget()}>Olvidar pulsera</button>
         </div>
+        <${AutoSyncSwitch} />
         <div class="field"><label>Despertador en la pulsera (vibra aunque el móvil esté lejos)</label><${AlarmControl} /></div>
         <div class="small muted"><b>Cómo funciona la sincronización:</b> la pulsera guarda días de datos segundo a segundo. Al pulsar Sincronizar, Bluefy los descarga, los guarda primero en el móvil (para no perder nada) y después la pulsera borra solo lo confirmado. Luego se suben al servidor, que lo analiza todo. Mantén la pantalla encendida hasta que termine (1–3 min por día de datos).</div>
         <div class="small muted"><b>«Conectado» en Ajustes del iPhone:</b> es normal que iOS muestre la WHOOP siempre conectada; mantiene el emparejamiento por su cuenta. Pulso solo habla con la pulsera mientras Bluefy está abierto, y al volver a Bluefy intenta reconectar sola.</div>
         <div class="small muted"><b>Primera vez:</b> cierra la app oficial de WHOOP (solo una app puede tener la pulsera), pulsa Conectar y acepta el emparejamiento de iOS.</div>
         <div class="small muted"><b>Si no conecta:</b> ${CONNECT_HELP}</div>
         <div class="small muted"><b>Para volver a emparejarla</b> (si se perdió el vínculo Bluetooth): ${REPAIR_HELP}</div><//>
+      <${Card} span="12" title="Modo banda de pecho" icon=${html`<${Icon} n="heart" />`} color="var(--heart)"><${ChestStrap} /><//>
       <${Card} span="12" title="Importante: la app oficial de WHOOP" icon=${html`<${Icon} n="info" />`} color="var(--orange)">
         <div class="small">No vuelvas a conectar la pulsera a la app oficial de WHOOP salvo que no quede otra opción: puede <b>instalarle un firmware nuevo</b> sin preguntar. En la WHOOP 5.0/MG, algunas versiones de firmware ya no entregan el historial a apps como Pulso. La 4.0 no parece afectada por ahora, pero es mejor no arriesgar. Firmware actual: <b>${s.firmware || dev.firmware || 'desconocido'}</b>.</div><//>
       ${status?.settings?.ignoreBefore && html`<${Card} span="12" title="Pulsera de segunda mano" icon=${html`<${Icon} n="watch" />`}><${SecondHand} status=${status} /><//>`}
@@ -157,4 +158,37 @@ export function BatteryCard({ compact }) {
       <div class="legend"><span><i style=${{ background: C.green }}></i>Descarga</span><span><i style=${{ background: C.strain }}></i>Carga</span><span><i style=${{ background: C.muted }}></i>Previsión</span></div>`}
     <div class="tiny faint">Última lectura ${when(e.lastReading)} · el nivel actual se estima con tu ritmo de gasto (fiabilidad ${e.confidence}). Mientras la pulsera está conectada se lee cada minuto; ponle el cargador con Bluefy abierto para ver la carga en tiempo real. Telegram te avisa por la noche si no llega a la mañana.</div>
   <//>`;
+}
+
+function AutoSyncSwitch() {
+  const [on, setOn] = useState(autoSyncEnabled());
+  const change = (v) => { try { localStorage.setItem('pulso.autoSync', v ? 'on' : 'off'); } catch { /* ignore */ } setOn(v); };
+  return html`<label class="switch"><span>Sincronizar sola: al conectar, al volver a la app y cada ${AUTO_SYNC_MIN} min mientras esté abierta</span>
+    <input type="checkbox" checked=${on} onChange=${(e) => change(e.target.checked)} /></label>`;
+}
+
+// The strap as an ordinary Bluetooth heart-rate sensor for other apps and machines
+const BC_OPTIONS = [[60, '1 h'], [120, '2 h'], [240, '4 h'], [-1, 'Hasta que lo quite']];
+function ChestStrap() {
+  useEventTarget(strap);
+  const [busy, setBusy] = useState(false);
+  const u = strap.s.broadcastUntil;
+  const active = u === -1 || u > Date.now();
+  const set = async (m) => {
+    setBusy(true);
+    try { await strap.setBroadcast(m); toast(m ? 'La pulsera emite tu FC como una banda de pecho' : (strap.connected ? 'Modo banda de pecho desactivado' : 'Se desactivará la próxima vez que conectes la pulsera')); } catch (e) { toast(e.message); }
+    setBusy(false);
+  };
+  return html`
+    <div class="row between">
+      <div class="col" style="gap:2px">
+        <b>${active ? (u === -1 ? 'Activo hasta que lo quites' : `Activo hasta las ${new Date(u).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`) : 'Desactivado'}</b>
+        ${active && strap.s.liveHR ? html`<span class="small"><span style=${{ color: C.hr, fontWeight: 700 }}>${strap.s.liveHR}</span> lpm ahora mismo</span>` : null}
+      </div>
+      ${active && html`<button class="btn small" disabled=${busy} onClick=${() => set(0)}>Desactivar</button>`}
+    </div>
+    ${!active && html`<div class="row" style="gap:6px">${BC_OPTIONS.map(([m, l]) => html`<button class="btn small" disabled=${busy || !strap.connected} onClick=${() => set(m)}>${l}</button>`)}</div>`}
+    ${!active && !strap.connected && html`<div class="tiny muted">Conecta la pulsera para activarlo.</div>`}
+    <div class="small muted">La pulsera aparece como un <b>sensor de frecuencia cardiaca Bluetooth normal</b>: puedes emparejarla en Strava (Ajustes › Sensores), Zwift, la cinta o la bici del gimnasio, un cuentakilómetros o un reloj Garmin, aunque Pulso esté cerrado. Si la app pide buscar «sensor de frecuencia cardiaca», aparecerá como WHOOP.</div>
+    <div class="small muted">Gasta más batería, por eso tiene hora de fin. Si en ese momento Bluefy está cerrado, la pulsera sigue emitiendo hasta la próxima vez que la conectes, y entonces se apaga sola. La pulsera sigue grabando todo igual, así que el entreno también se analiza en Pulso.</div>`;
 }

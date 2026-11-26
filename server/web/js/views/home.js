@@ -51,6 +51,10 @@ export function HomeView() {
       </div>
     </div>
     <${SyncProgress} />
+    ${strap.broadcastActive() && html`<a class="card row" href="#/pulsera" style="color:inherit;padding:10px 14px;gap:10px;flex-direction:row;align-items:center">
+      <span style=${{ color: 'var(--heart)' }}><${Icon} n="heart" /></span>
+      <span class="small grow"><b>Modo banda de pecho activo</b>${strap.s.broadcastUntil > 0 ? ` hasta las ${new Date(strap.s.broadcastUntil).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}` : ''} · la pulsera emite tu FC a otras apps</span>
+      <${Icon} n="chev" /></a>`}
     ${(!strap.connected || strap.s.error) && html`<${SyncButton} big />`}
     ${loading ? html`<div class="row"><${Spinner} /> Cargando…</div>` : html`
     <div class="grid">
