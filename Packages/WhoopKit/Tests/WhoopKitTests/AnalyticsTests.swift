@@ -186,6 +186,33 @@ final class AnalyticsTests: XCTestCase {
         XCTAssertEqual(s.count, 2, "\(s.map { (($0.start - t0) / 60, ($0.end - t0) / 60) })")
     }
 
+    /// Real-night shape: heart rate drifts down all night (49 → 44 lpm). Deep sleep must still come
+    /// early and REM late (before the fix: 0 min of deep in the first third, 79 min of REM).
+    func testStagingFollowsNightStructureDespiteHRDrift() {
+        let t0 = day0 - 6 * 3600
+        var blocks: [(Int, Double, Double)] = [(420, 72, 500)]       // awake until 01:00
+        let minutes = 540
+        for i in stride(from: 0, to: minutes, by: 10) {
+            let progress = Double(i) / Double(minutes)
+            let trend = 50 - 6 * progress
+            let inCycle = i % 90
+            var hr = trend, motion = 10.0
+            if progress < 0.45 && inCycle < 30 { hr = trend - 4; motion = 3 }          // deep early in each cycle
+            else if progress > 0.25 && inCycle >= 60 { hr = trend + 4; motion = 5 }    // REM at the end of each cycle
+            blocks.append((10, hr, motion))
+        }
+        blocks.append((60, 80, 600))
+        let ep = epochs(from: t0, blocks)
+        guard let s = SleepAnalyzer.detect(ep).first(where: { !$0.isNap }) else { return XCTFail("no sleep") }
+        let half = s.stages.count / 2
+        let first = Array(s.stages[..<half]), second = Array(s.stages[half...])
+        let deep1 = first.filter { $0 == .deep }.count, deep2 = second.filter { $0 == .deep }.count
+        let rem1 = first.filter { $0 == .rem }.count, rem2 = second.filter { $0 == .rem }.count
+        XCTAssertGreaterThan(deep1, deep2 * 2, "deep early: \(deep1) vs \(deep2)")
+        XCTAssertGreaterThan(rem2, rem1, "REM late: \(rem1) vs \(rem2)")
+        XCTAssertTrue((2...7).contains(s.remCycles), "REM cycles \(s.remCycles)")
+    }
+
     func testTrainingLoad() {
         let s = TrainingLoad.summarize(dailyStrain: Array(repeating: 10, count: 21) + Array(repeating: 17, count: 7))
         XCTAssertNotNil(s.acwr)

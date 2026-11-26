@@ -47,13 +47,20 @@ public struct SleepSession: Codable, Equatable {
         guard lastAsleep > onset else { return 0 }
         return stages[onset...lastAsleep].filter { $0 == .awake }.count
     }
+    /// REM periods (≥ 5 min of REM in total); REM spells less than 20 minutes apart belong to the same
+    /// period, as in a normal ~90-minute sleep cycle.
     public var remCycles: Int {
-        var cycles = 0, prev: SleepStage? = nil, run = 0
+        var cycles = 0, inPeriod = false, remInPeriod = 0, sinceREM = 0
         for s in stages {
-            if s == .rem { run += 1 } else { if prev == .rem && run >= 5 { cycles += 1 }; run = 0 }
-            prev = s
+            if s == .rem {
+                if !inPeriod { inPeriod = true; remInPeriod = 0 }
+                remInPeriod += 1; sinceREM = 0
+            } else if inPeriod {
+                sinceREM += 1
+                if sinceREM >= 20 { if remInPeriod >= 5 { cycles += 1 }; inPeriod = false }
+            }
         }
-        if prev == .rem && run >= 5 { cycles += 1 }
+        if inPeriod && remInPeriod >= 5 { cycles += 1 }
         return cycles
     }
     public var restorativeFraction: Double {
@@ -206,27 +213,42 @@ public enum SleepAnalyzer {
             let rr = r.flatMap { slice[$0]?.rr ?? [] }
             rmssd[i] = HRV.compute(rr)?.rmssd
         }
+        // Heart rate falls through the night, so every minute is judged against its own surroundings
+        // (rolling median of ±30 min), not against the whole night: otherwise the early hours look like
+        // REM (high) and the last ones like deep sleep (low). Same for RMSSD.
+        func rollingMedian(_ x: [Double?], half: Int) -> [Double?] {
+            (0..<x.count).map { i in Stats.median((max(0, i - half)...min(x.count - 1, i + half)).compactMap { x[$0] }) }
+        }
+        let hrBase = rollingMedian(hr, half: 30)
+        let hrDet: [Double?] = (0..<n).map { i in if let h = hr[i], let b = hrBase[i] { return h - b } else { return nil } }
+        let rmBase = rollingMedian(rmssd, half: 30)
         let validHR = hr.compactMap { $0 }
-        let p15 = Stats.percentile(validHR, 15) ?? 0, p30 = Stats.percentile(validHR, 30) ?? 0
         let p50 = Stats.percentile(validHR, 50) ?? 0, p80 = Stats.percentile(validHR, 80) ?? 0
+        let dets = hrDet.compactMap { $0 }
+        let d12 = Stats.percentile(dets, 12) ?? -2, d25 = Stats.percentile(dets, 25) ?? -1, d35 = Stats.percentile(dets, 35) ?? -0.5
+        let d55 = Stats.percentile(dets, 55) ?? 0.5, d75 = Stats.percentile(dets, 75) ?? 1.5
         let stdP50 = Stats.percentile(hrStd.compactMap { $0 }, 50) ?? 0
         let stdP70 = Stats.percentile(hrStd.compactMap { $0 }, 70) ?? 0
-        let rmP40 = Stats.percentile(rmssd.compactMap { $0 }, 40) ?? 0
+        // movement relative to how much this person moves asleep (the real sensor is never at zero)
         let motionVals = slice.compactMap { $0?.motion }
         let mP90 = Stats.percentile(motionVals, 90) ?? 10
+        let mStill = max(1.5, Stats.percentile(motionVals, 55) ?? 1.5)
         let wakeMotion = max(6, mP90)
 
         var st = [SleepStage](repeating: .light, count: n)
         for i in 0..<n {
-            guard let e = slice[i], e.hasData, let h = hr[i] else { st[i] = .awake; continue }
+            guard let e = slice[i], e.hasData, let h = hr[i], let d = hrDet[i] else { st[i] = .awake; continue }
             let m = e.motion ?? 0
             let progress = Double(i) / Double(max(1, n - 1))
+            let calmHRV = (rmssd[i] ?? 0) >= (rmBase[i] ?? 0) * 0.95
+            // night structure: deep sleep concentrates early, REM late (thresholds shift with progress)
+            let deepCut = isNap ? d25 : (progress < 0.4 ? d35 : progress < 0.7 ? d25 : d12)
+            let remCut = isNap ? d55 : (progress < 0.3 ? d75 : d55)
             if m >= wakeMotion || h > p80 + max(5, (p80 - p50)) {
                 st[i] = .awake
-            } else if h <= (progress > 0.7 ? p15 : p30) && m < 1.5 &&
-                        (hrStd[i] ?? 99) <= stdP50 && (rmssd[i] ?? 0) >= rmP40 {
+            } else if d <= deepCut && m <= mStill && (hrStd[i] ?? 99) <= stdP50 && calmHRV {
                 st[i] = .deep
-            } else if i >= (isNap ? 30 : 45), m < 2, h >= p50 || (hrStd[i] ?? 0) >= stdP70 {
+            } else if i >= (isNap ? 30 : 45), m <= mStill, d >= remCut || (hrStd[i] ?? 0) >= stdP70 {
                 st[i] = .rem
             } else {
                 st[i] = .light
@@ -246,14 +268,14 @@ public enum SleepAnalyzer {
             idx.sort { scoreHigherIsWorse($0) > scoreHigherIsWorse($1) }
             for j in idx.prefix(idx.count - limit) { st[j] = .light }
         }
-        cap(.deep, maxFrac: 0.28) { hr[$0] ?? 0 }
-        cap(.rem, maxFrac: 0.30) { -(hr[$0] ?? 0) }
+        cap(.deep, maxFrac: 0.25) { hrDet[$0] ?? 0 }
+        cap(.rem, maxFrac: 0.27) { -(hrDet[$0] ?? 0) }
         if !isNap {
             let deepNow = st.filter { $0 == .deep }.count
             let target = Int(0.10 * Double(asleepCount))
             if deepNow < target {
-                let firstPart = st.indices.filter { st[$0] == .light && Double($0) < 0.6 * Double(n) }
-                    .sorted { (hr[$0] ?? 999) < (hr[$1] ?? 999) }
+                let firstPart = st.indices.filter { st[$0] == .light && Double($0) < 0.5 * Double(n) }
+                    .sorted { (hrDet[$0] ?? 999) < (hrDet[$1] ?? 999) }
                 for j in firstPart.prefix(target - deepNow) { st[j] = .deep }
                 st = mergeShortBouts(st, minLen: 2)
             }

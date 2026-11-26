@@ -231,7 +231,7 @@ function NightFactsCard({ f, m, rep }) {
     <${Stat} k="Despertares (≥ 2 min)" v=${f.wakes} />
     <${Stat} k="Despierto tras dormirte" v=${hm(f.waso)} />
     <${Stat} k="Eficiencia" v=${`${n(f.eff)} %`} />
-    <${Stat} k="Ciclos de REM" v=${f.cycles} />
+    <${Stat} k="Ciclos de REM" v=${m.remCycles ?? f.cycles} />
     <${Stat} k="Sueño profundo en la 1.ª mitad" v=${f.deep ? `${n((f.deepFirstHalf / f.deep) * 100)} %` : '–'} />
     ${f.minHR && html`<${Stat} k="FC mínima" v=${`${n(f.minHR.v)} lpm · ${hhmm(rep.sleep.start + f.minHR.i * 60)}`} />`}
     <div class="tiny faint">Las fases se estiman con la frecuencia cardiaca, la VFC y el movimiento; no son una polisomnografía. Lo normal es que el sueño profundo se concentre en la primera mitad de la noche y el REM en la segunda.</div>`;
