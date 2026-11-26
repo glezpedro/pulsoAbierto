@@ -135,6 +135,57 @@ final class AnalyticsTests: XCTestCase {
         XCTAssertGreaterThan(rep.metrics.napMin ?? 0, 30)
     }
 
+    /// Builds minute epochs from blocks of (minutes, hr, motion).
+    func epochs(from t0: Int, _ blocks: [(Int, Double, Double)]) -> [MinuteEpoch] {
+        var out: [MinuteEpoch] = []
+        var t = t0
+        var k = 0
+        for (mins, hr, motion) in blocks {
+            for _ in 0..<mins {
+                k += 1
+                let jitter = Double(k % 5) - 2
+                let rrv = 60000 / (hr + jitter)
+                out.append(MinuteEpoch(ts: t, hr: hr + jitter, hrMin: hr - 3, hrMax: hr + 3, rr: Array(repeating: rrv, count: Int(hr / 3)),
+                                       motion: max(0, motion + jitter * 2), contact: 1, seconds: 60, skinTemp: 830,
+                                       redMean: nil, redSD: nil, irMean: nil, irSD: nil))
+                t += 60
+            }
+        }
+        return out
+    }
+
+    /// A short waking in bed at dawn (HR a little up, some movement) does not split the night:
+    /// real case 01:02–08:31 + «siesta» 09:23–10:14 → one sleep 01:02–10:14.
+    func testWakingInBedDoesNotSplitTheNight() {
+        let t0 = day0 - 6 * 3600                      // 18:00
+        let ep = epochs(from: t0, [
+            (420, 72, 500),     // 18:00–01:00 awake, moving
+            (450, 45, 8),       // 01:00–08:30 asleep
+            (50, 52, 110),      // 08:30–09:20 awake in bed: HR +7, some movement
+            (55, 45, 6),        // 09:20–10:15 asleep again
+            (120, 80, 600),     // up
+        ])
+        let s = SleepAnalyzer.detect(ep)
+        XCTAssertEqual(s.filter { !$0.isNap }.count, 1)
+        let main = s.first { !$0.isNap }!
+        XCTAssertEqual(Double(main.end - (t0 + 960 * 60)) / 60, 15, accuracy: 15, "ends near 10:15")
+        XCTAssertTrue(s.filter(\.isNap).isEmpty, "no separate nap: \(s.map { ($0.start - t0) / 60 })")
+        XCTAssertGreaterThan(main.wasoMinutes, 20, "the waking counts as awake time inside the night")
+    }
+
+    /// An afternoon nap with an hour of real activity before the night stays separate.
+    func testNapWithActivityStaysSeparate() {
+        let t0 = day0 - 6 * 3600
+        let ep = epochs(from: t0, [
+            (60, 72, 500), (40, 48, 6),      // 18:00 awake, 19:00–19:40 nap
+            (65, 85, 700),                    // 19:40–20:45 up and about
+            (480, 45, 8),                     // 20:45–04:45 night
+            (60, 80, 600),
+        ])
+        let s = SleepAnalyzer.detect(ep)
+        XCTAssertEqual(s.count, 2, "\(s.map { (($0.start - t0) / 60, ($0.end - t0) / 60) })")
+    }
+
     func testTrainingLoad() {
         let s = TrainingLoad.summarize(dailyStrain: Array(repeating: 10, count: 21) + Array(repeating: 17, count: 7))
         XCTAssertNotNil(s.acwr)

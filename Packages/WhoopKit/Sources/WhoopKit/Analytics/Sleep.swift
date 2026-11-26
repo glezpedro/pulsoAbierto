@@ -78,6 +78,8 @@ public enum SleepAnalyzer {
         public var minMainSleepMinutes = 120
         public var minNapMinutes = 20
         public var mergeGapMinutes = 25
+        /// Longest waking in bed that still belongs to the same sleep (see `inBed`).
+        public var bedGapMinutes = 75
         public init() {}
     }
 
@@ -138,6 +140,21 @@ public enum SleepAnalyzer {
                 i = j + 1
             } else { i += 1 }
         }
+        // 4) a short waking in bed (e.g. at dawn) must not split the night: segments up to
+        //    `bedGapMinutes` apart are joined when, in between, the heart rate stays close to the
+        //    sleeping rate and there is little movement — awake in bed, not up and about. The stager then
+        //    marks those minutes as awake (they count as time awake after falling asleep).
+        if segs.count > 1 {
+            var merged: [(Int, Int)] = [segs[0]]
+            for seg in segs.dropFirst() {
+                let prev = merged[merged.count - 1]
+                let gap = seg.0 - prev.1 - 1
+                if gap <= config.bedGapMinutes, inBed(grid, from: prev.1 + 1, to: seg.0 - 1, sleep: [prev, seg]) {
+                    merged[merged.count - 1].1 = seg.1
+                } else { merged.append(seg) }
+            }
+            segs = merged
+        }
         let lengths = segs.map { $0.1 - $0.0 + 1 }
         guard let mainIdx = lengths.indices.max(by: { lengths[$0] < lengths[$1] }),
               lengths[mainIdx] >= config.minNapMinutes else { return [] }
@@ -154,6 +171,20 @@ public enum SleepAnalyzer {
             sessions.append(s)
         }
         return sessions
+    }
+
+    /// Whether the minutes [from, to] look like lying awake in bed between two sleep segments: median
+    /// heart rate at most 10 lpm above the sleeping median of both segments and median movement low
+    /// (well below walking around). Minutes without data (strap briefly off) don't count either way, but
+    /// at least half of the gap must have data.
+    static func inBed(_ grid: [MinuteEpoch?], from: Int, to: Int, sleep: [(Int, Int)]) -> Bool {
+        guard to >= from else { return true }
+        let gap = grid[from...to].compactMap { $0 }.filter(\.hasData)
+        guard gap.count * 2 >= to - from + 1 else { return false }
+        let sleepHR = sleep.flatMap { seg in grid[seg.0...seg.1].compactMap { $0?.hasData == true ? $0?.hr : nil } }
+        guard let sMed = Stats.median(sleepHR), let gMed = Stats.median(gap.compactMap(\.hr)) else { return false }
+        let gMotion = Stats.median(gap.compactMap(\.motion)) ?? 0
+        return gMed <= sMed + 10 && gMotion < 250
     }
 
     /// Assigns a stage to every minute of a sleep segment.
