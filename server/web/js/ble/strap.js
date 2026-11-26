@@ -304,6 +304,7 @@ class Strap extends EventTarget {
     this.pending.clear();
     const wasSync = this.historyActive;
     this.historyActive = false;
+    this.fastSync = false;           // the strap leaves the mode when the link drops
     this.chunk = null;               // a chunk cut halfway is not acknowledged: the strap resends it
     clearInterval(this.battTimer);
     this.releaseWake();
@@ -480,7 +481,31 @@ class Strap extends EventTarget {
     this.log(reason, level);
     this.set({ conn: this.device?.gatt?.connected ? 'ready' : 'disconnected', prog: null, error: level === 'error' ? reason : this.s.error });
     try { await this.send(CMD.abortHistory, [0], 2500); } catch { /* ignore */ }
+    await this.exitFastSync();
     this.upload();
+  }
+
+  /** «Sincronización de alta frecuencia» (cmd 96/97, events 96–98): the strap streams the history faster.
+   *  Used by the official app before downloading; switched off automatically if it causes trouble. */
+  async enterFastSync() {
+    this.fastSync = false;
+    let pref = null;
+    try { pref = localStorage.getItem('pulso.fastSync'); } catch { /* ignore */ }
+    if (pref && pref.startsWith('off')) return;
+    const r = await this.send(CMD.enterHighFreqSync, [0], 3000);
+    if (r && r.result === 1) {
+      this.fastSync = true; this.fastSyncUsed = true;
+      this.log('Sincronización rápida activada');
+      await sleep(500);
+    } else {
+      this.log(`La pulsera no aceptó la sincronización rápida (${r ? `respuesta ${r.result}` : 'sin respuesta'}): se descarga en modo normal.`, 'warn');
+      if (r) { try { localStorage.setItem('pulso.fastSync', 'off-auto'); } catch { /* ignore */ } }
+    }
+  }
+  async exitFastSync() {
+    if (!this.fastSync) return;
+    this.fastSync = false;
+    try { await this.send(CMD.exitHighFreqSync, [0], 2500); this.log('Sincronización rápida desactivada'); } catch { /* ignore */ }
   }
 
   async syncHistory() {
@@ -490,11 +515,24 @@ class Strap extends EventTarget {
     this.cancelledAt = null;
     this.chunk = null;
     this.commitChain = Promise.resolve();
+    this.fastSyncUsed = false;
     this.set({ conn: 'syncing', received: 0, records: 0, discarded: 0, chunks: 0, unconfirmed: 0, syncStarted: Date.now(), error: null, prog: null });
     this.lastTraffic = Date.now();
     this.acquireWake();
     this.log('Iniciando descarga de historial…');
+    await this.enterFastSync();
     await this.send(CMD.sendHistory, [0]);
+    // fast-sync safety net: if nothing arrives in 15 s, leave the mode and ask again in normal mode
+    if (this.fastSync) {
+      setTimeout(async () => {
+        if (!this.historyActive || this.s.received > 0 || !this.fastSync) return;
+        this.log('Con la sincronización rápida no llegó nada en 15 s: se desactiva y se repite en modo normal.', 'warn');
+        try { localStorage.setItem('pulso.fastSync', 'off-auto'); } catch { /* ignore */ }
+        await this.exitFastSync();
+        this.lastTraffic = Date.now();
+        await this.send(CMD.sendHistory, [0]);
+      }, 15000);
+    }
     const watchdog = setInterval(async () => {
       if (!this.historyActive) { clearInterval(watchdog); return; }
       if (Date.now() - this.lastTraffic > 45000) {
@@ -648,8 +686,9 @@ class Strap extends EventTarget {
     const p = { conn: this.device?.gatt?.connected ? 'ready' : 'disconnected', prog: null };
     if (complete) { localStorage.setItem('pulso.lastSync', String(now)); p.lastSync = now; }
     this.set(p);
-    this.log(`Descarga ${complete ? 'completa' : 'terminada'}: ${this.s.records} registros guardados, ${this.s.received} recibidos, ${this.s.chunks} bloques confirmados en ${Math.round((now - (this.s.syncStarted || now)) / 1000)} s`);
+    this.log(`Descarga ${complete ? 'completa' : 'terminada'}: ${this.s.records} registros guardados, ${this.s.received} recibidos, ${this.s.chunks} bloques confirmados en ${Math.round((now - (this.s.syncStarted || now)) / 1000)} s (${this.s.chunks ? n1((now - (this.s.syncStarted || now)) / 1000 / this.s.chunks) : '–'} s por bloque${this.fastSyncUsed ? ', sincronización rápida' : ''})`);
     this.releaseWake();
+    this.exitFastSync().catch(() => {});
     this.upload();
   }
 
@@ -811,6 +850,7 @@ class Strap extends EventTarget {
 }
 
 export { nextAlarm };
+const n1 = (x) => (Math.round(x * 10) / 10).toLocaleString('es-ES');
 
 export const strap = new Strap();
 

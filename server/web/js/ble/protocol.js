@@ -19,7 +19,7 @@ export const CMD = {
   toggleRealtimeHR: 3, reportVersion: 7, setClock: 10, getClock: 11, toggleGenericHR: 14,
   abortHistory: 20, sendHistory: 22, historyResult: 23, getBattery: 26, reboot: 29, getDataRange: 34,
   getHello: 35, rawRealtime: 63, setAlarm: 66, getAlarm: 67, runAlarm: 68, disableAlarm: 69,
-  getAdvName: 76, runHaptics: 79, bodyLocation: 84, exitHighFreqSync: 97, extendedBattery: 98,
+  getAdvName: 76, runHaptics: 79, bodyLocation: 84, enterHighFreqSync: 96, exitHighFreqSync: 97, extendedBattery: 98,
 };
 // Destructive commands (FORCE_TRIM, POWER_CYCLE, firmware, DFU, fuel gauge) — never sent.
 const FORBIDDEN = new Set([25, 32, 36, 37, 38, 45, 99]);
