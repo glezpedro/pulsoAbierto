@@ -1,7 +1,7 @@
 // Gráficas SVG al estilo de la app Salud: barras redondeadas, línea de media discontinua, eje a la
 // derecha y «arrastrar para ver» (el dedo o el ratón seleccionan una barra/instante y la cabecera
 // muestra su valor). Sin dependencias; se adaptan al ancho del contenedor.
-import { html, useEffect, useRef, useState } from '../vendor/preact-htm.js';
+import { html, useEffect, useMemo, useRef, useState } from '../vendor/preact-htm.js';
 import { C, STAGES, n, hm, mean } from './core.js';
 
 // ------------------------------------------------------------ helpers
@@ -358,7 +358,9 @@ export function distM(a, b) {
  *  bars?, gap?, rel?}]. valueAt(lane, t) → value under the cursor. */
 export function Lanes({ t0, t1, strip = [], lanes, cursor, setCursor, valueAt = laneValueAt, mobile, loading }) {
   const [ref, W] = useWidth();
-  const padL = 0, padR = 46, laneH = mobile ? 64 : 76, gapH = 30, stripH = 14;
+  // same margin on both sides (the right one holds the axis values) so the plot sits centred in the card
+  const padL = 30, padR = 30, laneH = mobile ? 64 : 76, gapH = 30, stripH = 14;
+  const clip = useMemo(() => `lanes-${Math.random().toString(36).slice(2, 8)}`, []);
   const iw = Math.max(10, W - padR - padL);
   const x = (t) => padL + ((t - t0) / Math.max(1, t1 - t0)) * iw;
   const H = stripH + 8 + lanes.length * (laneH + gapH) + 18;
@@ -375,11 +377,15 @@ export function Lanes({ t0, t1, strip = [], lanes, cursor, setCursor, valueAt = 
   return html`<div ref=${ref} class="hkchart">
     <svg width=${W} height=${H} style="display:block;touch-action:pan-y" onPointerMove=${onMove} onPointerDown=${onMove}
       onPointerLeave=${(e) => e.pointerType === 'mouse' && setCursor(null)} onPointerCancel=${() => setCursor(null)}>
+      <defs><clipPath id=${clip}><rect x=${padL} y="0" width=${iw} height=${H} /></clipPath></defs>
       <rect x=${padL} width=${iw} y="0" height=${stripH} rx="3" fill="var(--fill)" />
       ${strip.map((r) => html`<rect x=${x(Math.max(t0, r.from))} width=${Math.max(0.8, x(Math.min(t1, r.to)) - x(Math.max(t0, r.from)) + 0.3)} y="0" height=${stripH} fill=${r.color} />`)}
       ${lanes.map((l, i) => {
         const top = stripH + 8 + i * (laneH + gapH) + gapH - 8;
-        const vals = l.data.map((p) => p.v).filter((v) => v != null);
+        // only what falls inside the period (buckets that start before it would spill out of the card)
+        const step = l.step || (l.data.length > 1 ? l.data[1].t - l.data[0].t : 300);
+        const data = l.data.filter((p) => p.t + (l.bars ? step : 0) > t0 && p.t < t1);
+        const vals = data.map((p) => p.v).filter((v) => v != null);
         if (!vals.length) return null;
         let lo = Math.min(...vals), hi = Math.max(...vals);
         if (l.bars) lo = 0;
@@ -398,19 +404,22 @@ export function Lanes({ t0, t1, strip = [], lanes, cursor, setCursor, valueAt = 
         let path = '';
         if (!l.bars) {
           let prev = null;
-          for (const p of l.data) {
+          for (const p of data) {
             if (p.v == null) { prev = null; continue; }
             path += `${prev && p.t - prev.t <= (l.gap || 900) ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`;
             prev = p;
           }
         }
-        const bw = l.bars && l.data.length > 1 ? Math.max(1, (x(l.data[1].t) - x(l.data[0].t)) * 0.7) : 2;
+        // each bar covers its bucket [t, t + step), trimmed to the period
+        const bar = (p) => { const a = x(Math.max(t0, p.t)), b = x(Math.min(t1, p.t + step)); const g = Math.min(3, (b - a) * 0.15); return [a + g, Math.max(1, b - a - 2 * g)]; };
+        // a long title and value would overlap on a phone: use the short title then
+        const tooLong = (l.label.length + String(lbl).length) * 6.9 + 12 > iw;
         return html`<g>
-          <text x="0" y=${top - 8} class="lane-t" style=${{ fill: l.color }}>${l.label}</text>
-          <text x=${iw} y=${top - 8} class="lane-v" text-anchor="end">${lbl}</text>
+          <text x=${padL} y=${top - 8} class="lane-t" style=${{ fill: l.color }}>${tooLong && l.short ? l.short : l.label}</text>
+          <text x=${padL + iw} y=${top - 8} class="lane-v" text-anchor="end">${lbl}</text>
           ${tk.map((v) => html`<g><line x1=${padL} x2=${padL + iw} y1=${y(v)} y2=${y(v)} class="grid" />${!l.rel && !l.noAxis && html`<text x=${padL + iw + 6} y=${y(v) + 4} class="axis">${n(v)}</text>`}</g>`)}
-          ${l.bars ? l.data.map((p) => (p.v == null ? null : html`<rect x=${x(p.t) - bw / 2} width=${bw} y=${y(p.v)} height=${Math.max(1, top + laneH - y(p.v))} rx="1.5" fill=${l.color} opacity="0.85" />`))
-            : html`<path d=${path} fill="none" stroke=${l.color} stroke-width="1.8" stroke-linejoin="round" />`}
+          <g clip-path=${`url(#${clip})`}>${l.bars ? data.map((p) => { if (p.v == null) return null; const [bx, bw] = bar(p); return html`<rect x=${bx} width=${bw} y=${y(p.v)} height=${Math.max(1, top + laneH - y(p.v))} rx="1.5" fill=${l.color} opacity="0.85" />`; })
+            : html`<path d=${path} fill="none" stroke=${l.color} stroke-width="1.8" stroke-linejoin="round" />`}</g>
           ${cur != null && html`<circle cx=${x(cursor)} cy=${y(cur)} r="4.5" fill=${l.color} stroke="var(--panel)" stroke-width="2" />`}
         </g>`;
       })}
@@ -433,15 +442,15 @@ export function laneValueAt(l, t) {
 /** Movement (summed rotation of the strap, °/min) as words. */
 export const motionWord = (v) => (v == null ? '–' : v < 30 ? 'Quieto' : v < 200 ? 'Poco movimiento' : v < 600 ? 'Movimiento moderado' : 'Mucho movimiento');
 export const motionLane = (data, color) => ({
-  label: 'Movimiento', unit: '', color, data, dec: 0, bars: true, noAxis: true, maxGap: 200,
+  label: 'Movimiento', short: 'Mov.', unit: '', color, data, dec: 0, bars: true, noAxis: true, maxGap: 200,
   fmt: (v) => motionWord(v),
   summary: ({ vals }) => `${Math.round((vals.filter((v) => v < 30).length / Math.max(1, vals.length)) * 100)} % del tiempo quieto`,
 });
 /** Skin temperature: the strap gives raw sensor units, not degrees → relative to the shown period. */
 export const tempLane = (data, color) => ({
-  label: 'Temperatura de la piel', unit: '', color, data, dec: 0, gap: 900, rel: true, noAxis: true,
+  label: 'Temperatura de la piel', short: 'Temp. piel', unit: '', color, data, dec: 0, gap: 900, rel: true, noAxis: true,
   fmt: (v, { mean: mu, sd }) => { const z = sd ? (v - mu) / sd : 0; return z > 0.6 ? 'Más alta que la media' : z < -0.6 ? 'Más baja que la media' : 'En la media'; },
-  summary: () => 'relativa (la pulsera no da grados)',
+  summary: () => 'relativa, sin grados',
 });
 /** HRV is only meaningful when still: windows with movement or implausible values are dropped. */
 export const restingHRV = (rmssd, motion) => (rmssd != null && rmssd >= 5 && rmssd <= 150 && (motion == null || motion < 60) ? rmssd : null);

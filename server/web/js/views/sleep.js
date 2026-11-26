@@ -118,7 +118,7 @@ function SleepDay({ date, status, mobile }) {
     </section>
     ${isNap ? html`<${Card} span="4" title="La siesta" icon=${html`<${Icon} n="sun" />`} color="var(--activity)"><${NapCard} s=${s} rep=${rep} /><//>`
       : html`<${Card} span="4" title="Puntuación de sueño" icon=${html`<${Icon} n="star" />`} color="var(--sleep)"><${ScoreCard} rep=${rep} m=${m} /><//>`}
-    <${Card} span="12" title=${`${isNap ? 'La siesta' : 'La noche'} en detalle`} icon=${html`<${Icon} n="wave" />`} color="var(--heart)"><${NightLanes} s=${s} mobile=${mobile} /><//>
+    <${Card} span="12" title=${`${isNap ? 'La siesta' : 'La noche'} en detalle`} icon=${html`<${Icon} n="wave" />`} color="var(--heart)"><${NightLanes} s=${s} mobile=${mobile} isNap=${isNap} /><//>
     ${!isNap && html`<${Card} span="6" title="Constantes vitales nocturnas" icon=${html`<${Icon} n="heart" />`} color="var(--heart)">${ins.data ? html`<${Vitals} v=${ins.data.vitals} />` : html`<${Spinner} />`}<//>`}
     <${Card} span=${isNap ? '12' : '6'} title=${`Datos de ${word}`} icon=${html`<${Icon} n="clock" />`} color="var(--sleep)"><${NightFactsCard} f=${facts} m=${m} rep=${rep} s=${s} /><//>
     ${!isNap && ins.data && html`<${Highlights} items=${ins.data.highlights} />`}
@@ -193,16 +193,16 @@ function ScoreCard({ rep, m }) {
 // ------------------------------------------------------------ night lanes (synchronised scrub)
 const stageStrip = (s) => { const out = []; let m = 0; for (const [st, len] of runsOf(s.stages)) { out.push({ from: s.start + m * 60, to: s.start + (m + len) * 60, color: STAGES[st].c }); m += len; } return out; };
 
-function NightLanes({ s, mobile }) {
+function NightLanes({ s, mobile, isNap }) {
   const ser = useApi(`/series?frm=${s.start}&to=${s.end}&step=300`, [s.start, s.end]);
   const [cursor, setCursor] = useState(null);
   const hr = (s.hrCurve || []).map((v, i) => ({ t: s.start + i * 60, v }));
   const pts = ser.data || [];
   const lanes = [
     { k: 'hr', label: 'Frecuencia cardiaca', unit: 'lpm', color: C.hr, data: hr, dec: 0, gap: 600 },
-    { k: 'hrv', label: 'VFC', unit: 'ms', color: C.green, data: (s.hrvCurve || []).map((v, i) => ({ t: s.start + i * 300, v })), dec: 0, bars: true },
+    { k: 'hrv', label: 'VFC', unit: 'ms', color: C.green, data: (s.hrvCurve || []).map((v, i) => ({ t: s.start + i * 300, v })), dec: 0, bars: true, step: 300 },
     { k: 'resp', label: 'Respiración', unit: 'rpm', color: C.resp, data: pts.map((p) => ({ t: p.t, v: p.resp })), dec: 1, gap: 1800 },
-    { k: 'motion', ...motionLane(pts.map((p) => ({ t: p.t, v: p.motion })), C.orange), maxGap: 300 },
+    { k: 'motion', ...motionLane(pts.map((p) => ({ t: p.t, v: p.motion })), C.orange), maxGap: 300, step: 300 },
     { k: 'temp', ...tempLane(pts.map((p) => ({ t: p.t, v: p.temp })), C.body), gap: 1800 },
   ].filter((l) => l.data.some((p) => p.v != null));
   const valueAt = laneValueAt;
@@ -211,7 +211,7 @@ function NightLanes({ s, mobile }) {
   return html`<div class="col" style="gap:10px">
     <div class="lane-readout">
       ${cursor ? html`<b>${hhmm(cursor)}</b><span class="pill" style=${{ background: STAGES[stageAt(cursor)]?.c, color: '#fff' }}>${STAGES[stageAt(cursor)]?.n || '–'}</span>`
-        : html`<span class="small muted">Arrastra por las gráficas para ver cada momento de la noche${minHR ? ` · FC mínima ${n(minHR.v)} lpm a las ${hhmm(minHR.t)}` : ''}</span>`}
+        : html`<span class="small muted">Arrastra por las gráficas para ver cada momento de ${isNap ? 'la siesta' : 'la noche'}${minHR ? ` · FC mínima ${n(minHR.v)} lpm a las ${hhmm(minHR.t)}` : ''}</span>`}
     </div>
     <${Lanes} t0=${s.start} t1=${s.end} strip=${stageStrip(s)} lanes=${lanes} cursor=${cursor} setCursor=${setCursor} valueAt=${valueAt} mobile=${mobile}
       loading=${ser.loading && 'Cargando respiración, movimiento y temperatura…'} />
