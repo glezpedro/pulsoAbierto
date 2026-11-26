@@ -485,13 +485,16 @@ class Strap extends EventTarget {
     this.upload();
   }
 
-  /** «Sincronización de alta frecuencia» (cmd 96/97, events 96–98): the strap streams the history faster.
-   *  Used by the official app before downloading; switched off automatically if it causes trouble. */
+  /** «Sincronización de alta frecuencia» (cmd 96/97, events 96–98). Documented as faster on the WHOOP 5.0;
+   *  on the 4.0 it was slower, so it is opt-in. If enabled and it fails, it switches itself off. */
   async enterFastSync() {
     this.fastSync = false;
+    // Off by default: measured on a WHOOP 4.0 (MAXIM 41.17 / NORDIC 17.2) it made the download SLOWER
+    // (4–5 s per chunk instead of 1–2 s, plus a 90 s stall). Only used if explicitly enabled
+    // (localStorage pulso.fastSync = 'on'), e.g. to test other firmwares.
     let pref = null;
     try { pref = localStorage.getItem('pulso.fastSync'); } catch { /* ignore */ }
-    if (pref && pref.startsWith('off')) return;
+    if (pref !== 'on') return;
     const r = await this.send(CMD.enterHighFreqSync, [0], 3000);
     if (r && r.result === 1) {
       this.fastSync = true; this.fastSyncUsed = true;
