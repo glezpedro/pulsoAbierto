@@ -16,8 +16,6 @@ export function SettingsView() {
   const { status } = useStore();
   useEffect(() => {
     const q = location.hash.split('?')[1] || '';
-    if (q.includes('strava=ok')) toast('Strava conectado ✅');
-    if (q.includes('strava=error')) toast('No se pudo conectar Strava');
   }, []);
   if (!status) return html`<${Page} title="Ajustes"><${Spinner} /><//>`;
   return html`<${Page} title="Ajustes">
@@ -26,7 +24,6 @@ export function SettingsView() {
       <${Card} span="6" title="Perfil" icon=${html`<${Icon} n="body" />`}><${Profile} p=${status.profile} hrMax=${status.hrMax} /><//>
       <${Card} span="6" title="Telegram" icon=${html`<${Icon} n="send" />`}><${Telegram} status=${status} /><//>
       <${Card} span="6" title="Notificaciones" icon=${html`<${Icon} n="send" />`}><${Notifs} s=${status.settings} /><//>
-      <${Card} span="6" title="Strava" icon=${html`<${Icon} n="trend" />`}><${Strava} st=${status.strava} /><//>
       <${Card} span="6" title="Strong y app Salud" icon=${html`<${Icon} n="heart" />`}><${Health} s=${status.settings} /><//>
       <${Card} span="12" title="Copia de seguridad" icon=${html`<${Icon} n="download" />`}><${Backup} /><//>
       <${Card} span="12" title="Datos" icon=${html`<${Icon} n="report" />`}><${Data} status=${status} /><//>
@@ -102,30 +99,7 @@ function Notifs({ s }) {
       <select value=${s.weeklyDay} onChange=${(e) => putSettings({ weeklyDay: +e.target.value })} style="width:auto">${['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'].map((d, i) => html`<option value=${i}>${d}</option>`)}</select>
       <input type="time" value=${s.weeklyTime} onChange=${(e) => putSettings({ weeklyTime: e.target.value })} style="width:auto" /></div>
     ${sw('notifyNoSync', 'Recordatorio si llevas más de 20 h sin sincronizar')}
-    ${sw('notifyBattery', 'Batería baja de la pulsera (20 % y 10 %)')}
-    ${sw('notifyStrava', 'Actividades nuevas de Strava')}`;
-}
-
-function Strava({ st }) {
-  const [id, setId] = useState(st.clientId || '');
-  const [secret, setSecret] = useState('');
-  const saveCfg = async () => { await api('/strava/config', { method: 'PUT', json: { client_id: id, client_secret: secret || undefined } }); setSecret(''); toast('Configuración guardada'); };
-  const connect = async () => { try { await saveCfg(); const r = await api('/strava/authorize'); location.href = r.url; } catch (e) { toast(e.message); } };
-  const disc = async () => { await api('/strava/disconnect', { method: 'POST' }); store.bump(); toast('Strava desconectado'); };
-  const imp = async () => { try { const r = await api('/strava/import', { method: 'POST' }); toast(`${r.added} actividades nuevas`); } catch (e) { toast(e.message); } };
-  return html`
-    <div class="row"><span class=${`pill ${st.connected ? 'green' : ''}`}>${st.connected ? `Conectado${st.athlete ? ` · ${st.athlete}` : ''}` : 'No conectado'}</span>
-      ${st.lastImport && html`<span class="tiny muted">última importación ${new Date(st.lastImport * 1000).toLocaleString('es-ES')}</span>`}</div>
-    <ol class="small" style="margin:0;padding-left:18px">
-      <li>Crea tu app gratis en <a href="https://www.strava.com/settings/api" target="_blank" rel="noopener">strava.com/settings/api</a>.</li>
-      <li>En <b>Authorization Callback Domain</b> pon: <code>${new URL(st.redirect).host}</code></li>
-      <li>Copia aquí el Client ID y el Client Secret y pulsa Conectar.</li>
-    </ol>
-    <div class="form-grid"><div class="field"><label>Client ID</label><input type="text" value=${id} onInput=${(e) => setId(e.target.value)} /></div>
-      <div class="field"><label>Client Secret ${st.hasSecret ? '(guardado)' : ''}</label><input type="password" value=${secret} onInput=${(e) => setSecret(e.target.value)} autocomplete="off" /></div></div>
-    <div class="row">${st.connected ? html`<button class="btn small" onClick=${imp}>Importar ahora</button><button class="btn small danger" onClick=${disc}>Desconectar</button>` : html`<button class="btn primary" onClick=${connect} disabled=${!id || (!secret && !st.hasSecret)}>Conectar con Strava</button>`}</div>
-    <label class="switch"><span>Importar actividades cada hora automáticamente</span><input type="checkbox" checked=${true} disabled /></label>
-    <div class="tiny faint">Desde Entreno puedes subir cualquier sesión (por ejemplo de Strong) a Strava con la curva de FC de la pulsera.</div>`;
+    ${sw('notifyBattery', 'Batería baja de la pulsera (20 % y 10 %)')}`;
 }
 
 function CopyField({ value }) {
@@ -210,20 +184,12 @@ function Backup() {
   const st = useApi('/export/backup-status');
   const d = st.data;
   const days = d?.lastDownload ? (Date.now() / 1000 - d.lastDownload) / 86400 : null;
-  const url = `${location.origin}/api/export/backup.zip`;
   return html`<div class="col" style="gap:10px">
     <div class="small">El servidor guarda cada noche una copia de la base de datos (${d ? `${d.serverCopies} guardadas${d.lastServerCopy ? `, la última del ${d.lastServerCopy}` : ''}` : '…'}), pero en el mismo disco: si el disco falla, se pierden las dos. Guarda de vez en cuando una copia <b>fuera</b> del servidor.</div>
     <div class="row between">
       <span class="small">Última copia descargada: <b class=${days == null || days > 30 ? 'bad' : days > 10 ? 'warn' : ''}>${d?.lastDownload ? ago(d.lastDownload * 1000) : 'nunca'}</b>${d?.lastBytes ? html` <span class="muted">(${n(d.lastBytes / 1048576, 1)} MB)</span>` : ''}</span>
       <a class="btn small primary" href="/api/export/backup.zip" onClick=${() => setTimeout(() => st.reload(), 4000)}><${Icon} n="download" />Descargar copia completa</a>
     </div>
-    <div class="tiny muted">Un .zip con la base de datos, las muestras y los bloques en crudo de la pulsera, y un LEEME con los pasos para restaurarla. No incluye tus claves (Telegram, Strava, Anthropic).</div>
-    <details><summary class="small" style="cursor:pointer"><b>Que se guarde sola cada semana en iCloud</b> (Atajo del iPhone)</summary>
-      <ol class="small" style="margin:8px 0 0 18px;padding:0;display:flex;flex-direction:column;gap:6px">
-        <li>Atajos › <b>Automatización</b> › Nueva › <b>Hora del día</b>: semanal, por ejemplo domingo a las 10:00 › «Ejecutar inmediatamente».</li>
-        <li>Acción <b>Obtener contenido de URL</b> con esta dirección:<${CopyField} value=${url} /></li>
-        <li>Acción <b>Guardar archivo</b>: carpeta iCloud Drive › Pulso, con «Preguntar dónde guardar» desactivado y «Sobrescribir si existe» activado si solo quieres la última.</li>
-      </ol>
-      <div class="tiny faint" style="margin-top:6px">Tailscale tiene que estar activo en el iPhone a esa hora. Aquí verás la fecha de la última copia descargada.</div></details>
+    <div class="tiny muted">Un .zip con la base de datos, las muestras y los bloques en crudo de la pulsera, y un LEEME con los pasos para restaurarla. No incluye tus claves (Telegram, Anthropic). Guárdalo en Archivos, iCloud o un ordenador.</div>
   </div>`;
 }

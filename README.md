@@ -33,8 +33,8 @@ social, cronotipo, deuda de sueño y hora recomendada para acostarte.
 
 **Entreno** — sesiones en directo con FC, zonas, esfuerzo y calorías; al aire libre, **ruta GPS** dibujada con tus
 propios puntos (sin mapas de terceros), distancia, ritmo y **exportación GPX**. Entrenos marcados a posteriori
-(eliges deporte y horas y el pulso sale de la pulsera; nunca se crean solos), importación de **Strong** y **Strava**
-(también la exportación completa en .zip) y subida a Strava con la curva de FC, calendario con forma, fatiga y frescura
+(eliges deporte y horas y el pulso sale de la pulsera; nunca se crean solos), importación de **Strong** y de la
+exportación de **Strava** (el .zip, con rutas y pulso), calendario con forma, fatiga y frescura
 (CTL/ATL/TSB), planes periodizados que se adaptan a tu recuperación y progreso de 1RM. **Modo banda de pecho**: la
 pulsera emite tu FC como un sensor Bluetooth estándar para Strava, Zwift, las máquinas del gimnasio o un Garmin.
 
@@ -49,7 +49,7 @@ tu mañana siguientes.
 **Y además** — informe semanal y avisos por **Telegram**, envío de sueño y frecuencia cardiaca a la app **Salud** del
 iPhone con un Atajo, batería con estimación de autonomía, copia en crudo de cada bloque descargado (se puede volver a
 leer si cambia el formato), sincronización automática mientras la app está abierta, **copia de seguridad completa**
-en un .zip (que un Atajo puede guardar sola cada semana en iCloud), modo demostración, tema oscuro o claro y
+en un .zip, modo demostración, tema oscuro o claro y
 exportación de todos tus datos. Tests automáticos en GitHub Actions (servidor, protocolo y motor).
 
 ## Cómo funciona
@@ -58,7 +58,7 @@ exportación de todos tus datos. Tests automáticos en GitHub Actions (servidor,
 WHOOP 4.0 ──Bluetooth──▶ iPhone (Bluefy, web de Pulso) ──HTTPS por Tailscale──▶ tu servidor (Docker)
                          descarga el historial,                           guarda las muestras,
                          lo guarda primero en el móvil                    analiza cada día (motor en Swift),
-                         y solo entonces la pulsera lo borra             informes, Telegram, Strava…
+                         y solo entonces la pulsera lo borra             informes y Telegram
 ```
 
 - **Web sin compilación** (Preact + htm, gráficas SVG propias) servida por **FastAPI**; datos en SQLite y en archivos
@@ -66,7 +66,7 @@ WHOOP 4.0 ──Bluetooth──▶ iPhone (Bluefy, web de Pulso) ──HTTPS por
 - **Motor de análisis en Swift** (`Packages/WhoopKit`): protocolo de la pulsera, épocas, VFC, fases de sueño,
   respiración por arritmia sinusal, esfuerzo (TRIMP), calorías, recuperación, estrés y carga.
 - **Privacidad**: el puerto solo escucha en `127.0.0.1` y se publica dentro de tu tailnet con `tailscale serve`
-  (nunca con *funnel*). Las claves de Telegram, Strava o IA se introducen desde la web y se guardan en tu servidor.
+  (nunca con *funnel*). Las claves de Telegram o IA se introducen desde la web y se guardan en tu servidor.
 
 ## Instalación
 
@@ -79,8 +79,7 @@ sudo bash server/install.sh
 ```
 
 El script construye la imagen (la primera vez tarda unos minutos porque compila el motor), la deja como stack de
-Dockge en `/opt/stacks/pulso` y la publica en tu tailnet. Edita `PULSO_PUBLIC_URL` en `/opt/stacks/pulso/compose.yaml`
-con tu dirección de Tailscale. Todos los detalles (primer uso, Telegram, Strava, Strong, Atajos de iOS, copias de
+Dockge en `/opt/stacks/pulso` y la publica en tu tailnet. Todos los detalles (primer uso, Telegram, Strava, Strong, Atajos de iOS, copias de
 seguridad, monitorización): **[`server/README.md`](server/README.md)**.
 
 Para actualizar: `git pull && sudo bash server/install.sh`. Los datos no se tocan.

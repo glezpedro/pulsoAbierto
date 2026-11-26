@@ -130,14 +130,12 @@ export function HistoryTab({ onOpen, onMark }) {
     try { const r = await api('/strava/import-export', { method: 'POST', body: fd }); toast(r.message, 7000); store.bump(); } catch (err) { toast(err.message, 7000); }
     setBusy(''); e.target.value = '';
   };
-  const stravaImport = async () => { setBusy('strava'); try { const r = await api('/strava/import', { method: 'POST' }); toast(`Strava: ${r.added} nuevas`); store.bump(); } catch (e) { toast(e.message); } setBusy(''); };
   return html`<div class="grid">
     <${Card} span="12">
       <div class="row between">
         <div class="row">
           <label class="btn small">${busy === 'strong' ? html`<span class="spinner"></span>` : html`<${Icon} n="plus" />`}Importar CSV de Strong<input type="file" accept=".csv,text/csv" onChange=${upload} hidden /></label>
           <label class="btn small">${busy === 'stravazip' ? html`<span class="spinner"></span>` : html`<${Icon} n="plus" />`}Importar exportación de Strava<input type="file" accept=".zip,.csv,application/zip,text/csv" onChange=${stravaExport} hidden /></label>
-          ${status?.strava?.connected && html`<button class="btn small" onClick=${stravaImport} disabled=${!!busy}>${busy === 'strava' ? html`<span class="spinner"></span>` : html`<${Icon} n="sync" />`}Importar Strava</button>`}
           <a class="btn small" href="#/sesion"><${Icon} n="play" />Grabar entreno</a>
           <button class="btn small" onClick=${onMark}><${Icon} n="clock" />Marcar entreno</button>
         </div>
@@ -187,7 +185,7 @@ export function WorkoutModal({ uid, onClose }) {
   const rename = async () => { const name = prompt('Nombre del entreno', d.name); if (name) { await api(`/workouts/${encodeURIComponent(uid)}`, { method: 'PUT', json: { name } }); w.reload(); } };
   return html`<${Modal} open=${true} onClose=${onClose} title=${d?.name || 'Entreno'}>
     ${!d ? html`<${Spinner} />` : html`
-      <div class="row" style="gap:6px"><span class="pill">${SOURCE_ES[d.source] || d.source}</span><span class="pill">${d.sport}</span>${d.strava_uploaded ? html`<span class="pill" style="color:#fc4c02">Subido a Strava</span>` : null}</div>
+      <div class="row" style="gap:6px"><span class="pill">${SOURCE_ES[d.source] || d.source}</span><span class="pill">${d.sport}</span></div>
       <div class="tiles">
         <div class="tile"><div class="t">Esfuerzo</div><div class="v" style=${{ color: C.strain }}>${n(d.strain, 1)}</div></div>
         <div class="tile"><div class="t">Duración</div><div class="v">${hm((d.end - d.start) / 60)}</div></div>
@@ -207,7 +205,6 @@ export function WorkoutModal({ uid, onClose }) {
       <div class="row">
         <button class="btn small" onClick=${rename}>Renombrar</button>
         <button class="btn small" disabled=${!!busy} onClick=${() => act('/recompute', 'POST', 'Esfuerzo recalculado')}>Recalcular esfuerzo</button>
-        ${status?.strava?.connected && d.source !== 'strava' && html`<button class="btn small" disabled=${!!busy} onClick=${() => act('/strava', 'POST', 'Subido a Strava')}>${busy === '/strava' ? html`<span class="spinner"></span>` : null}Subir a Strava con FC</button>`}
         ${d.strava_id && html`<a class="btn small" href=${`https://www.strava.com/activities/${d.strava_id}`} target="_blank" rel="noopener">Ver en Strava</a>`}
         ${d.hasRoute && html`<a class="btn small" href=${`/api/workouts/${encodeURIComponent(uid)}/gpx`} download><${Icon} n="download" />Descargar GPX</a>`}
         <button class="btn small danger" onClick=${del}>Eliminar</button>

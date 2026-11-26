@@ -14,7 +14,7 @@ from fastapi import Body, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import analysis, battery, compare, db, hooks, raw, reports, strava, strava_export, telegram
+from . import analysis, battery, compare, db, hooks, raw, reports, strava_export, telegram
 from .config import ALLOWED_LOGINS, BACKUP_DIR, DB_PATH, DISABLE_BACKGROUND, RAW_DIR, SAMPLES_DIR, WEB_DIR
 from .core import (EngineError, add_days, append_samples_detail, remove_samples, day_bounds, day_key, engine, has_samples_for, hr_max, local, now, physio,
                    profile, reset_sample_cache, sample_stats, secret, settings, today_key, week_key, bmr, DEFAULT_PROFILE, DEFAULT_SETTINGS)
@@ -35,6 +35,7 @@ async def lifespan(app: FastAPI):
         db.kv_set("analysis_version", analysis.ANALYSIS_VERSION)
         if n:
             log.info("análisis v%s: re-analizando %d días", analysis.ANALYSIS_VERSION, n)
+    db.ex("DELETE FROM kv WHERE key='strava'")      # the Strava API connection was removed: forget its tokens
     # sessions are only the ones you record, mark or import: drop the ones the strap used to auto-detect
     if n := db.ex("DELETE FROM workouts WHERE source='strap'"):
         log.info("borrados %d entrenos detectados automáticamente", n)
@@ -55,11 +56,11 @@ app = FastAPI(title="Pulso", lifespan=lifespan)
 
 
 def _public(request: Request) -> bool:
-    """Routes reachable without a Tailscale login: the liveness probe (container HEALTHCHECK and
-    Uptime Kuma call it from 127.0.0.1 without headers; it only returns {"ok": true}) and the
-    Strava OAuth callback. Exact path + method match, so /api/health/* and /api/status stay protected."""
+    """Route reachable without a Tailscale login: the liveness probe (container HEALTHCHECK and
+    Uptime Kuma call it from 127.0.0.1 without headers; it only returns {"ok": true}). Exact path +
+    method match, so /api/health/* and /api/status stay protected."""
     path, method = request.url.path, request.method
-    return (method == "GET" and path == "/api/health") or path == "/api/strava/callback"
+    return method == "GET" and path == "/api/health"
 
 
 @app.middleware("http")
@@ -90,9 +91,6 @@ async def status():
         "samples": sample_stats(), "telegram": {"configured": bool(telegram.token()), "paired": bool(telegram.chat_id()),
                                                  "running": telegram.state["running"], "username": telegram.state["username"],
                                                  "error": telegram.state["lastError"]},
-        "strava": {"connected": strava.connected(), "athlete": strava.cfg().get("athlete"), "clientId": strava.cfg().get("client_id", ""),
-                   "hasSecret": bool(strava.cfg().get("client_secret")), "lastImport": strava.cfg().get("last_import"),
-                   "redirect": strava.REDIRECT},
         "hasAnthropic": bool(secret("anthropic")), "settings": s, "profile": profile(), "hrMax": hr_max(), "bmr": bmr(),
         "physio": physio(), "dirty": db.one("SELECT COUNT(*) c FROM days WHERE dirty=1")["c"],
         "discardedPrevious": db.kv_get("discarded_previous", 0) or 0,
@@ -502,18 +500,7 @@ async def recompute(uid: str):
     return workout_dict(db.one("SELECT * FROM workouts WHERE uid=?", (uid,)))
 
 
-@app.post("/api/workouts/{uid}/strava")
-async def workout_to_strava(uid: str):
-    r = db.one("SELECT * FROM workouts WHERE uid=?", (uid,))
-    if not r:
-        raise HTTPException(404)
-    w = dict(r)
-    try:
-        aid = await strava.upload_workout(w, strava.describe(w))
-    except Exception as ex:
-        raise HTTPException(400, str(ex))
-    db.ex("UPDATE workouts SET strava_id=?, strava_uploaded=1 WHERE uid=?", (aid, uid))
-    return {"stravaId": aid}
+
 
 
 async def import_strong_text(text: str) -> dict:
@@ -877,48 +864,7 @@ async def tg_unlink():
     db.kv_del("secret:telegram_chat")
     return {"ok": True}
 
-# ===================================================================== strava
-
-@app.put("/api/strava/config")
-async def strava_config(p: dict = Body(...)):
-    c = strava.cfg()
-    if p.get("client_id") is not None:
-        c["client_id"] = str(p["client_id"]).strip()
-    if p.get("client_secret"):
-        c["client_secret"] = p["client_secret"].strip()
-    strava.save(c)
-    return {"ok": True}
-
-
-@app.get("/api/strava/authorize")
-async def strava_authorize():
-    try:
-        return {"url": strava.authorize_url()}
-    except Exception as ex:
-        raise HTTPException(400, str(ex))
-
-
-@app.get("/api/strava/callback")
-async def strava_callback(code: str | None = None, error: str | None = None):
-    if error or not code:
-        return RedirectResponse("/#/ajustes?strava=error")
-    try:
-        await strava.exchange(code)
-        await strava.import_recent(60)
-    except Exception as ex:
-        log.warning("strava callback: %s", ex)
-        return RedirectResponse("/#/ajustes?strava=error")
-    return RedirectResponse("/#/ajustes?strava=ok")
-
-
-@app.post("/api/strava/import")
-async def strava_import():
-    try:
-        new = await strava.import_recent(60)
-    except Exception as ex:
-        raise HTTPException(400, str(ex))
-    return {"added": len(new)}
-
+# ===================================================================== strava (data export)
 
 @app.post("/api/strava/import-export")
 async def strava_import_export(file: UploadFile = File(...)):
@@ -934,14 +880,6 @@ async def strava_import_export(file: UploadFile = File(...)):
             await analysis.fill_workout_hr(key, rhr)
     return res
 
-
-@app.post("/api/strava/disconnect")
-async def strava_disconnect():
-    c = strava.cfg()
-    for k in ("access_token", "refresh_token", "expires_at", "athlete"):
-        c.pop(k, None)
-    strava.save(c)
-    return {"ok": True}
 
 # ===================================================================== Apple Health via Shortcuts
 
@@ -1066,7 +1004,7 @@ BACKUP_README = """Copia de seguridad de Pulso ({day})
 
 Contiene todo lo necesario para recuperar tus datos:
   pulso.db   la base de datos (días, sueño, entrenos, diario, ajustes…), SIN tus claves
-             (Anthropic, Telegram, Strava): vuelve a ponerlas en Ajustes después de restaurar.
+             (Anthropic, Telegram): vuelve a ponerlas en Ajustes después de restaurar.
   samples/   las muestras segundo a segundo ya decodificadas.
   raw/       los bloques de historial tal como los mandó la pulsera (de aquí se puede volver a
              sacar todo si algún día cambia la forma de leerlos).
@@ -1090,10 +1028,7 @@ def build_backup(path: str, include_raw: bool = True) -> dict:
         db.backup(snap.name)
         c = sqlite3.connect(snap.name)
         c.execute("DELETE FROM kv WHERE key LIKE 'secret:%'")
-        row = c.execute("SELECT value FROM kv WHERE key='strava'").fetchone()
-        if row:                                   # keep the Strava app id, drop tokens and secret
-            cfg = {k: v for k, v in json.loads(row[0]).items() if k not in ("client_secret", "access_token", "refresh_token", "expires_at")}
-            c.execute("UPDATE kv SET value=? WHERE key='strava'", (json.dumps(cfg),))
+        c.execute("DELETE FROM kv WHERE key='strava'")       # old Strava API tokens, if any
         c.commit()
         c.execute("VACUUM")
         c.close()
@@ -1115,8 +1050,7 @@ def build_backup(path: str, include_raw: bool = True) -> dict:
 
 @app.get("/api/export/backup.zip")
 async def export_backup(raw: int = 1):
-    """Everything in one file, to keep off the server (Files/iCloud, a computer…). The iOS Shortcut
-    «Copia de Pulso» can fetch it weekly on its own."""
+    """Everything in one file, to keep off the server (Files/iCloud, a computer…)."""
     import tempfile
     from starlette.background import BackgroundTask
     tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False, dir=str(DB_PATH.parent))

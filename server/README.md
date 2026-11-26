@@ -38,10 +38,9 @@ El script hace todo esto:
    2. Pega el token en Ajustes.
    3. Envía a tu bot `/start CÓDIGO`, con el código que te muestra la web.
 5. **Coach IA**: pega tu clave de Anthropic en Ajustes.
-6. **Strava**:
-   1. Crea tu app en strava.com/settings/api.
-   2. En «Authorization Callback Domain» pon `tu-servidor.tu-tailnet.ts.net`.
-   3. Pega el Client ID y el Client Secret en Ajustes → Conectar.
+6. **Strava**: pide tu archivo en strava.com › Ajustes › Mi cuenta › «Descarga o elimina tu cuenta» y sube el .zip
+   que te llega por correo en Entreno › Historial › «Importar exportación de Strava» (rutas, pulso y esfuerzo de cada
+   actividad; se puede volver a subir, solo añade lo nuevo).
 
 ## Qué hace
 
@@ -53,7 +52,7 @@ El script hace todo esto:
 | **Esfuerzo y carga** | Zonas de FC, ratio agudo:crónico con zona óptima, monotonía y strain de Foster, semanas y entrenos |
 | **Tendencias** | Cualquier métrica en 14 días–1 año, panel comparativo, correlaciones (mismo día o día siguiente), hallazgos automáticos y récords |
 | **Informe semanal** | Indicadores frente a la semana anterior, día a día, sueño (deuda y regularidad), carga, zonas, entrenos, hábitos e informe redactado por IA. Se envía a Telegram |
-| **Entreno** | Planes periodizados (generador propio o IA) adaptados a cada día, historial unificado (pulsera, directo, Strong, Strava), detalle de cada sesión con FC y zonas, subida a Strava con la curva de FC, progresión de 1RM, récords, series por músculo y volumen semanal |
+| **Entreno** | Planes periodizados (generador propio o IA) adaptados a cada día, historial unificado (directo, marcados, Strong, Strava), detalle de cada sesión con FC, zonas y ruta, progresión de 1RM, récords, series por músculo y volumen semanal |
 | **En directo** | FC en vivo con zonas, esfuerzo y calorías en tiempo real, grabación de entrenos (también con doble toque en la pulsera), medición de VFC de 2 minutos y respiración guiada con biofeedback |
 | **Pulsera** | Batería con estimaciones (cuánto le queda, hora a la que se agota, tiempo hasta la carga completa, autonomía real por carga e historial), conexión, sincronización, firmware, despertador, vibración, FC por Bluetooth estándar, pulsera de segunda mano, registro y captura de tramas crudas |
 | **Medidas, Diario** | Composición corporal y evolución, hábitos con su impacto en la recuperación |
@@ -64,8 +63,7 @@ El script hace todo esto:
 - un aviso 30 minutos antes de la hora ideal para acostarte;
 - el informe semanal;
 - un recordatorio si llevas más de 20 h sin sincronizar;
-- un aviso de batería baja;
-- un aviso cuando la pulsera detecta una actividad o llega una actividad nueva de Strava.
+- un aviso de batería baja.
 
 Comandos del bot: `/hoy`, `/sueno`, `/semana`, `/carga`, `/plan`, `/bateria` y `/coach`. También puedes escribirle cualquier pregunta directamente.
 
@@ -88,14 +86,14 @@ iPhone (Bluefy) ──BLE──▶ WHOOP 4.0
 Tailscale HTTPS (tailscale serve) ──▶ 127.0.0.1:8090 ── contenedor "pulso"
    FastAPI (Python) + SQLite + archivos binarios por día
    pulso-engine (Swift): el mismo núcleo WhoopKit probado de la app iOS
-   Telegram (long polling), Strava, Anthropic, tareas programadas
+   Telegram (long polling), Anthropic, tareas programadas
 ```
 
 **Seguridad**:
 - El contenedor solo escucha en `127.0.0.1`.
 - Tailscale lo publica únicamente en tu tailnet.
 - Para limitarlo a tu usuario de Tailscale, descomenta `PULSO_ALLOWED_LOGINS` en `compose.yaml`. Aun así, `GET /api/health` sigue respondiendo sin login (solo devuelve `{"ok":true}`) para que funcionen el healthcheck del contenedor y Uptime Kuma.
-- Las claves (Anthropic, Telegram, Strava) se guardan en el volumen de datos del servidor.
+- Las claves (Anthropic, Telegram) se guardan en el volumen de datos del servidor.
 
 ## Limitaciones
 

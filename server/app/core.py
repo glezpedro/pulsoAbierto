@@ -76,7 +76,6 @@ DEFAULT_SETTINGS = {
     "notifyWeekly": True,
     "notifyNoSync": True,
     "notifyBattery": True,
-    "notifyStrava": True,
     "weeklyDay": 0,              # 0 = lunes (informe de la semana anterior)
     "weeklyTime": "08:30",
     "showSpO2": False,

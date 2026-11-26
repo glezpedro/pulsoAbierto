@@ -12,8 +12,9 @@
   diaria) y **qué influye en ti**: entrenar fuerte o tarde, acostarte después de las 00:30, dormir menos de 7 h,
   siestas, estrés y cada hábito del diario frente a la recuperación, la VFC, la FC en reposo y el sueño.
 - **Copia de seguridad completa** en .zip (base de datos sin claves, muestras y bloques en crudo, con instrucciones para
-  restaurar), con la fecha de la última copia descargada, Atajo para guardarla sola cada semana en iCloud y aviso por
-  Telegram si pasa más de un mes sin copia fuera del servidor.
+  restaurar) y la fecha de la última copia descargada.
+- Fuera la conexión con la API de Strava (importación cada hora y subida de sesiones): Strava entra solo con su
+  exportación en .zip. Las claves de Strava guardadas se borran al arrancar.
 - **Tests automáticos en GitHub** (servidor en Python, protocolo de la pulsera y motor Swift en Linux).
 - Guardar un entreno marcado ya no falla si aún no hay datos de la pulsera de ese rato.
 
