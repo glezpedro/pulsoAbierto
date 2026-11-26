@@ -224,10 +224,10 @@ function nightFacts(s) {
 
 function NightFactsCard({ f, m, rep }) {
   return html`<div class="timeline">
-      ${[['bed', 'En la cama', f.bed], ['sleep', 'Te dormiste', f.onset], ['sun', 'Te despertaste', f.finalWake], ['today', 'Fin del registro', f.up]].map(([ic, k, t]) => html`
+      ${[f.latency > 0 && ['bed', 'Inicio del registro', f.bed], ['sleep', 'Te dormiste', f.onset], ['sun', 'Te despertaste', f.finalWake], f.up - f.finalWake >= 120 && ['today', 'Fin del registro', f.up]].filter(Boolean).map(([ic, k, t]) => html`
         <div class="tl-item"><span class="tl-ic"><${Icon} n=${ic} size=${15} /></span><span class="grow small">${k}</span><b class="num">${hhmm(t)}</b></div>`)}
     </div>
-    <${Stat} k="Tiempo en dormirte" v=${hm(f.latency)} />
+    ${f.latency > 0 && html`<${Stat} k="Tiempo en dormirte" v=${hm(f.latency)} />`}
     <${Stat} k="Despertares (≥ 2 min)" v=${f.wakes} />
     <${Stat} k="Despierto tras dormirte" v=${hm(f.waso)} />
     <${Stat} k="Eficiencia" v=${`${n(f.eff)} %`} />
@@ -386,7 +386,7 @@ function RangeAverages({ c, p }) {
     <${Stat} k="Deuda acumulada" v=${html`<b class=${c.debt > 120 ? 'bad' : ''}>${hm(c.debt)}</b>`} />
     <${Stat} k="Eficiencia" v=${`${n(c.efficiency)} %`} />
     <${Stat} k="Despertares por noche" v=${n(c.wakeups, 1)} />
-    <${Stat} k="Tiempo en dormirte" v=${hm(c.latencyMin)} />
+    ${c.latencyMin > 0 && html`<${Stat} k="Tiempo en dormirte" v=${hm(c.latencyMin)} />`}
     ${c.napMin > 0 && html`<${Stat} k="Siestas (media)" v=${hm(c.napMin)} />`}
     <div class="tiny faint">Flechas: diferencia con el periodo anterior.</div>
   </div>`;
