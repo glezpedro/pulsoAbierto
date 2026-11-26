@@ -12,7 +12,7 @@ from fastapi import Body, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import analysis, battery, db, hooks, raw, reports, strava, telegram
+from . import analysis, battery, db, hooks, raw, reports, strava, strava_export, telegram
 from .config import ALLOWED_LOGINS, DB_PATH, DISABLE_BACKGROUND, RAW_DIR, SAMPLES_DIR, WEB_DIR
 from .core import (EngineError, add_days, append_samples_detail, remove_samples, day_bounds, day_key, engine, has_samples_for, hr_max, local, now, physio,
                    profile, reset_sample_cache, sample_stats, secret, settings, today_key, week_key, bmr, DEFAULT_PROFILE, DEFAULT_SETTINGS)
@@ -424,9 +424,19 @@ async def workout(uid: str):
     w = workout_dict(r, route=True)
     try:
         w["series"] = await engine("series", {"dataDir": str(SAMPLES_DIR), "from": w["start"] - 300, "to": w["end"] + 300, "step": 60})
-    except EngineError:
+    except (EngineError, OSError):
         w["series"] = []
+    if not any(x.get("hr") for x in w["series"]) and any(len(pt) > 4 and pt[4] for pt in w.get("route") or []):
+        w["series"] = route_hr_series(w["route"])     # strap not worn (e.g. old Strava runs): HR from the watch file
     return w
+
+
+def route_hr_series(route: list, step: int = 15) -> list[dict]:
+    buckets: dict[int, list] = {}
+    for pt in route:
+        if len(pt) > 4 and pt[4]:
+            buckets.setdefault(int(pt[0]) // step * step, []).append(pt[4])
+    return [{"t": t, "hr": round(sum(v) / len(v), 1)} for t, v in sorted(buckets.items())]
 
 
 @app.post("/api/workouts")
@@ -866,6 +876,21 @@ async def strava_import():
     except Exception as ex:
         raise HTTPException(400, str(ex))
     return {"added": len(new)}
+
+
+@app.post("/api/strava/import-export")
+async def strava_import_export(file: UploadFile = File(...)):
+    """The data export from strava.com (the whole .zip, or just activities.csv). Only activities.csv and
+    activities/ are read from it. Idempotent: importing it again only adds what is new."""
+    try:
+        res = await asyncio.to_thread(strava_export.import_export, file.file)
+    except ValueError as ex:
+        raise HTTPException(400, str(ex))
+    rhr = None
+    for key in res.pop("days", []):        # sessions without HR in the file take it from the strap, if it was worn
+        if has_samples_for(key):
+            await analysis.fill_workout_hr(key, rhr)
+    return res
 
 
 @app.post("/api/strava/disconnect")

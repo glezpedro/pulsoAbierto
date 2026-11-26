@@ -1,5 +1,14 @@
 # Historial de cambios
 
+## 26 de noviembre de 2026
+
+- **Importar la exportación de Strava** (el .zip de strava.com › Ajustes › Mi cuenta): cada actividad con su ruta GPS,
+  frecuencia cardiaca del reloj (archivos FIT y GPX), esfuerzo y zonas calculados como los de la pulsera, distancia,
+  desnivel y calorías. Del .zip solo se leen las actividades. Se puede volver a subir: solo añade lo nuevo.
+- **Historial de entrenos** pensado para el móvil: por meses, con deporte, distancia, pulso y esfuerzo, y cargando
+  por tandas (años de Strong y Strava). Al tocar una sesión se abre su detalle.
+- Las sesiones sin pulsera muestran la gráfica de pulso del archivo del reloj.
+
 ## 25 de noviembre de 2026
 
 - **Nuevo diseño**: tema azul marino (con claro y automático) y pestañas Inicio · Salud · Sueño · Entreno · Bienestar.

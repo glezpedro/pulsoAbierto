@@ -2,7 +2,6 @@ import { html, useState, useEffect } from '../../vendor/preact-htm.js';
 import { useApi, useStore, api, toast, store, n, hm, hhmm, C, ZONE_COLORS, todayKey, alpha } from '../core.js';
 import { Card, Stat, ChartBox, Seg, Empty, Spinner, Modal, ZoneTable, ZoneBar, timeX, Md } from '../ui.js';
 import { Page } from '../layout.js';
-import { WorkoutTable } from './load.js';
 import { Icon } from '../icons.js';
 export const SOURCE_ES = { live: 'En directo', strap: 'Pulsera', strong: 'Strong', strava: 'Strava', manual: 'Manual', health: 'Salud' };
 import { RouteMap } from '../charts.js';
@@ -114,7 +113,7 @@ function PlanBuilder({ open, onClose }) {
 // ------------------------------------------------------------ history
 export function HistoryTab({ onOpen }) {
   const [src, setSrc] = useState('');
-  const list = useApi(`/workouts?days=365${src ? `&source=${src}` : ''}`, [src]);
+  const list = useApi(`/workouts?days=3650${src ? `&source=${src}` : ''}`, [src]);
   const { status } = useStore();
   const [busy, setBusy] = useState('');
   const upload = async (e) => {
@@ -124,12 +123,20 @@ export function HistoryTab({ onOpen }) {
     try { const r = await api('/strong/import', { method: 'POST', body: fd }); toast(`Strong: ${r.added} entrenos nuevos de ${r.total}`); store.bump(); } catch (err) { toast(err.message); }
     setBusy(''); e.target.value = '';
   };
+  const stravaExport = async (e) => {
+    const f = e.target.files?.[0]; if (!f) return;
+    setBusy('stravazip');
+    const fd = new FormData(); fd.append('file', f);
+    try { const r = await api('/strava/import-export', { method: 'POST', body: fd }); toast(r.message, 7000); store.bump(); } catch (err) { toast(err.message, 7000); }
+    setBusy(''); e.target.value = '';
+  };
   const stravaImport = async () => { setBusy('strava'); try { const r = await api('/strava/import', { method: 'POST' }); toast(`Strava: ${r.added} nuevas`); store.bump(); } catch (e) { toast(e.message); } setBusy(''); };
   return html`<div class="grid">
     <${Card} span="12">
       <div class="row between">
         <div class="row">
           <label class="btn small">${busy === 'strong' ? html`<span class="spinner"></span>` : html`<${Icon} n="plus" />`}Importar CSV de Strong<input type="file" accept=".csv,text/csv" onChange=${upload} hidden /></label>
+          <label class="btn small">${busy === 'stravazip' ? html`<span class="spinner"></span>` : html`<${Icon} n="plus" />`}Importar exportación de Strava<input type="file" accept=".zip,.csv,application/zip,text/csv" onChange=${stravaExport} hidden /></label>
           ${status?.strava?.connected && html`<button class="btn small" onClick=${stravaImport} disabled=${!!busy}>${busy === 'strava' ? html`<span class="spinner"></span>` : html`<${Icon} n="sync" />`}Importar Strava</button>`}
           <a class="btn small" href="#/sesion"><${Icon} n="play" />Grabar entreno</a>
         </div>
@@ -137,9 +144,35 @@ export function HistoryTab({ onOpen }) {
           <option value="">Todas las fuentes</option><option value="strap">Detectados por la pulsera</option><option value="live">Grabados en directo</option>
           <option value="strong">Strong</option><option value="strava">Strava</option><option value="manual">Manual</option></select>
       </div>
-      <div class="tiny faint">Strong: Perfil › Ajustes › Exportar datos de Strong → súbelo aquí, o en el iPhone usa el Atajo «Enviar a Pulso» (instrucciones en <a href="#/ajustes">Ajustes</a>). Se cruza con la FC de la pulsera para calcular el esfuerzo de cada sesión.</div><//>
-    <${Card} span="12">${list.data ? html`<${WorkoutTable} list=${list.data} />` : html`<${Spinner} />`}<//>
+      <div class="tiny faint">Strong: Perfil › Ajustes › Exportar datos de Strong → súbelo aquí, o en el iPhone usa el Atajo «Enviar a Pulso» (instrucciones en <a href="#/ajustes">Ajustes</a>). Se cruza con la FC de la pulsera para calcular el esfuerzo de cada sesión.<br />Strava: strava.com › Ajustes › Mi cuenta › «Descarga o elimina tu cuenta» › Solicitar archivo; te llega por correo un .zip → súbelo tal cual (de él solo se leen las actividades: rutas, pulso, distancia). Puedes volver a subirlo cuando quieras: solo añade lo nuevo.</div><//>
+    <${Card} span="12">${list.data ? html`<${WorkoutList} list=${list.data} onOpen=${onOpen} />` : html`<${Spinner} />`}<//>
   </div>`;
+}
+
+const SPORT_ICON = { Carrera: 'run', Ciclismo: 'bike', Caminata: 'walk', Fuerza: 'dumbbell', HIIT: 'bolt', 'Natación': 'drop', Remo: 'wave', Yoga: 'leaf' };
+
+// Phone-friendly history: one row per session, grouped by month, loaded in pages (years of Strong/Strava)
+function WorkoutList({ list, onOpen }) {
+  const [shown, setShown] = useState(60);
+  if (!list.length) return html`<div class="small muted">Sin entrenos. Importa Strong o Strava, graba uno o deja que la pulsera los detecte.</div>`;
+  const rows = list.slice().sort((a, b) => b.start - a.start);
+  const out = [];
+  let month = '';
+  for (const w of rows.slice(0, shown)) {
+    const d = new Date(w.start * 1000);
+    const m = d.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+    if (m !== month) {
+      month = m;
+      const inMonth = rows.filter((x) => new Date(x.start * 1000).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' }) === m);
+      out.push(html`<div class="row between" style="margin:14px 0 4px"><b style="text-transform:capitalize">${m}</b><span class="tiny muted">${inMonth.length} ${inMonth.length === 1 ? 'sesión' : 'sesiones'} · ${hm(inMonth.reduce((a, x) => a + (x.end - x.start) / 60, 0))}</span></div>`);
+    }
+    out.push(html`<a class="plan-row" href="#" onClick=${(e) => { e.preventDefault(); onOpen?.(w.uid); }}>
+      <span class="pr-ic" style="background:color-mix(in srgb, var(--strain) 18%, transparent);color:var(--strain)"><${Icon} n=${SPORT_ICON[w.sport] || 'live'} size=${17} /></span>
+      <span class="col grow" style="gap:0;min-width:0"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${w.name}</b>
+        <span class="tiny muted">${d.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' })} ${hhmm(w.start)} · ${hm((w.end - w.start) / 60)}${w.distance_km ? ` · ${n(w.distance_km, 2)} km` : ''}${w.avg_hr ? ` · ${n(w.avg_hr)} ppm` : ''} · ${SOURCE_ES[w.source] || w.source}</span></span>
+      <span class="col" style="gap:0;align-items:flex-end">${w.strain != null ? html`<b style="color:var(--strain)">${n(w.strain, 1)}</b><span class="tiny muted">esfuerzo</span>` : html`<span class="tiny faint">—</span>`}</span></a>`);
+  }
+  return html`<div>${out}${rows.length > shown ? html`<button class="btn small" style="margin-top:10px" onClick=${() => setShown(shown + 120)}>Ver más (${rows.length - shown} restantes)</button>` : null}</div>`;
 }
 
 export function WorkoutModal({ uid, onClose }) {
