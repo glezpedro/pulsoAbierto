@@ -114,7 +114,7 @@ export const CATEGORIES = [
   { t: 'Constantes', icon: 'temp', c: 'var(--body)', items: [['Temperatura de la piel', '#/m/skinTemp'], ['Constantes nocturnas', '#/salud']] },
   { t: 'Bienestar', icon: 'leaf', c: 'var(--mind)', items: [['Estrés', '#/m/avgStress'], ['Diario de hábitos', '#/diario'], ['Medición de VFC', '#/bienestar']] },
   { t: 'Medidas corporales', icon: 'body', c: 'var(--body)', items: [['Peso y medidas', '#/cuerpo']] },
-  { t: 'Informes', icon: 'report', c: 'var(--accent)', items: [['Informe semanal', '#/semanal'], ['Tendencias y correlaciones', '#/tendencias']] },
+  { t: 'Informes', icon: 'report', c: 'var(--accent)', items: [['Comparar periodos y qué influye en ti', '#/comparar'], ['Informe semanal', '#/semanal'], ['Tendencias y correlaciones', '#/tendencias']] },
 ];
 
 export function ExploreList() {

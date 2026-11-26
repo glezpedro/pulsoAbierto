@@ -123,6 +123,14 @@ async def tick() -> None:
         await asyncio.to_thread(db.backup, str(BACKUP_DIR / f"pulso-{tk}.db"))
         for old in sorted(BACKUP_DIR.glob("pulso-*.db"))[:-14]:
             old.unlink(missing_ok=True)
+    # Sunday 11:00: a reminder when there is no copy off the server for over a month (at most once a month)
+    if n.weekday() == 6 and hhmm == "11:00" and not db.was_notified(f"offsite-{tk[:7]}"):
+        last = (db.kv_get("last_offsite_backup") or {}).get("ts") or 0
+        has_data = db.one("SELECT 1 FROM days WHERE samples > 0 LIMIT 1")
+        if has_data and now() - last > 30 * 86400:
+            db.mark_notified(f"offsite-{tk[:7]}")
+            await telegram.send("💾 Hace más de un mes que no guardas una **copia de Pulso fuera del servidor**. "
+                                "Descárgala en Ajustes › Copia de seguridad (o deja que un Atajo la guarde sola cada semana en iCloud).")
 
 
 def battery_check(level: float | None, charging: bool) -> None:

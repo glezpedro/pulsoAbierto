@@ -1,9 +1,11 @@
 """Pulso server — FastAPI app (API + static web)."""
 import asyncio
+import datetime as dt
 import csv
 import io
 import json
 import logging
+import os
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -12,8 +14,8 @@ from fastapi import Body, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import analysis, battery, db, hooks, raw, reports, strava, strava_export, telegram
-from .config import ALLOWED_LOGINS, DB_PATH, DISABLE_BACKGROUND, RAW_DIR, SAMPLES_DIR, WEB_DIR
+from . import analysis, battery, compare, db, hooks, raw, reports, strava, strava_export, telegram
+from .config import ALLOWED_LOGINS, BACKUP_DIR, DB_PATH, DISABLE_BACKGROUND, RAW_DIR, SAMPLES_DIR, WEB_DIR
 from .core import (EngineError, add_days, append_samples_detail, remove_samples, day_bounds, day_key, engine, has_samples_for, hr_max, local, now, physio,
                    profile, reset_sample_cache, sample_stats, secret, settings, today_key, week_key, bmr, DEFAULT_PROFILE, DEFAULT_SETTINGS)
 
@@ -488,8 +490,12 @@ async def recompute(uid: str):
     if not w:
         raise HTTPException(404)
     m = jload((db.one("SELECT metrics FROM days WHERE day_key=?", (day_key(w["start"]),)) or {"metrics": "{}"})["metrics"], {})
-    st = await engine("strain", {"dataDir": str(SAMPLES_DIR), "from": w["start"], "to": w["end"], "profile": physio(),
-                                 "restingHR": m.get("rhr") or 60})
+    try:
+        st = await engine("strain", {"dataDir": str(SAMPLES_DIR), "from": w["start"], "to": w["end"], "profile": physio(),
+                                     "restingHR": m.get("rhr") or 60})
+    except (EngineError, OSError) as ex:      # no strap data for that time yet: computed when it syncs
+        log.warning("esfuerzo de %s: %s", uid, ex)
+        st = {}
     if st.get("coveredSeconds", 0) > 120:
         db.ex("UPDATE workouts SET strain=?, avg_hr=?, max_hr=?, zones=?, kcal=COALESCE(kcal, ?) WHERE uid=?",
               (st["strain"], st.get("avgHR"), st.get("maxHR"), json.dumps(st["zoneSeconds"]), st["kcal"], uid))
@@ -758,6 +764,39 @@ async def journal_put(key: str, p: dict = Body(...)):
     return {"ok": True}
 
 
+@app.get("/api/compare")
+async def compare_periods(a: str | None = None, b: str | None = None, preset: str = "week"):
+    """Period A against period B. a/b = «YYYY-MM-DD:YYYY-MM-DD»; without them, a preset
+    (week · 7v28 · month · 30v30)."""
+    ps = compare.presets()
+    if a and b:
+        try:
+            pa, pb = [tuple(x.split(":", 1)) for x in (a, b)]
+            for x in (*pa, *pb):
+                dt.date.fromisoformat(x)
+        except ValueError:
+            raise HTTPException(400, "Fechas no válidas: usa AAAA-MM-DD:AAAA-MM-DD.")
+        if any(x[0] > x[1] for x in (pa, pb)):
+            raise HTTPException(400, "Cada periodo debe empezar antes de terminar.")
+        if any((dt.date.fromisoformat(x[1]) - dt.date.fromisoformat(x[0])).days > 400 for x in (pa, pb)):
+            raise HTTPException(400, "Cada periodo puede tener como mucho 400 días.")
+        label = None
+    else:
+        if preset not in ps:
+            raise HTTPException(400, "Comparación desconocida.")
+        pa, pb, label = tuple(ps[preset]["a"]), tuple(ps[preset]["b"]), ps[preset]["label"]
+    res = compare.compare(pa, pb)
+    res["label"] = label
+    res["presets"] = {k: v["label"] for k, v in ps.items()}
+    return res
+
+
+@app.get("/api/influences")
+async def influences(days: int = 120):
+    """What goes with better or worse nights and mornings: training, bedtime, naps, stress and habits."""
+    return compare.influences(max(14, min(730, days)))
+
+
 @app.get("/api/journal/impact")
 async def journal_impact():
     return reports.journal_impact()
@@ -1021,6 +1060,79 @@ async def export_db():
     path = str(DB_PATH) + ".export"
     await asyncio.to_thread(db.backup, path)
     return FileResponse(path, filename=f"pulso-{today_key()}.db")
+
+
+BACKUP_README = """Copia de seguridad de Pulso ({day})
+
+Contiene todo lo necesario para recuperar tus datos:
+  pulso.db   la base de datos (días, sueño, entrenos, diario, ajustes…), SIN tus claves
+             (Anthropic, Telegram, Strava): vuelve a ponerlas en Ajustes después de restaurar.
+  samples/   las muestras segundo a segundo ya decodificadas.
+  raw/       los bloques de historial tal como los mandó la pulsera (de aquí se puede volver a
+             sacar todo si algún día cambia la forma de leerlos).
+
+Para restaurarla en el servidor:
+  1. Para Pulso:            docker compose -f /opt/stacks/pulso/compose.yaml down   (o desde Dockge)
+  2. Guarda lo que haya:    sudo mv /opt/stacks/pulso/data /opt/stacks/pulso/data.antes
+  3. Descomprime la copia:  sudo mkdir -p /opt/stacks/pulso/data && sudo unzip este-archivo.zip -d /opt/stacks/pulso/data
+  4. Arranca Pulso:         docker compose -f /opt/stacks/pulso/compose.yaml up -d
+"""
+
+
+def build_backup(path: str, include_raw: bool = True) -> dict:
+    """Full backup as a zip: consistent DB snapshot (secrets removed), samples and raw history chunks."""
+    import sqlite3
+    import tempfile
+    import zipfile
+    snap = tempfile.NamedTemporaryFile(suffix=".db", delete=False, dir=str(DB_PATH.parent))
+    snap.close()
+    try:
+        db.backup(snap.name)
+        c = sqlite3.connect(snap.name)
+        c.execute("DELETE FROM kv WHERE key LIKE 'secret:%'")
+        row = c.execute("SELECT value FROM kv WHERE key='strava'").fetchone()
+        if row:                                   # keep the Strava app id, drop tokens and secret
+            cfg = {k: v for k, v in json.loads(row[0]).items() if k not in ("client_secret", "access_token", "refresh_token", "expires_at")}
+            c.execute("UPDATE kv SET value=? WHERE key='strava'", (json.dumps(cfg),))
+        c.commit()
+        c.execute("VACUUM")
+        c.close()
+        files = 0
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+            z.writestr("LEEME.txt", BACKUP_README.format(day=today_key()))
+            z.write(snap.name, "pulso.db")
+            for folder, name in ((SAMPLES_DIR, "samples"), (RAW_DIR, "raw")):
+                if name == "raw" and not include_raw:
+                    continue
+                for f in sorted(folder.rglob("*")):
+                    if f.is_file():
+                        z.write(f, f"{name}/{f.relative_to(folder)}")
+                        files += 1
+        return {"files": files}
+    finally:
+        os.unlink(snap.name)
+
+
+@app.get("/api/export/backup.zip")
+async def export_backup(raw: int = 1):
+    """Everything in one file, to keep off the server (Files/iCloud, a computer…). The iOS Shortcut
+    «Copia de Pulso» can fetch it weekly on its own."""
+    import tempfile
+    from starlette.background import BackgroundTask
+    tmp = tempfile.NamedTemporaryFile(suffix=".zip", delete=False, dir=str(DB_PATH.parent))
+    tmp.close()
+    await asyncio.to_thread(build_backup, tmp.name, bool(raw))
+    db.kv_set("last_offsite_backup", {"ts": now(), "bytes": os.path.getsize(tmp.name)})
+    return FileResponse(tmp.name, filename=f"pulso-copia-{today_key()}.zip", media_type="application/zip",
+                        background=BackgroundTask(os.unlink, tmp.name))
+
+
+@app.get("/api/export/backup-status")
+async def backup_status():
+    last = db.kv_get("last_offsite_backup") or {}
+    local_copies = sorted(BACKUP_DIR.glob("pulso-*.db"))
+    return {"lastDownload": last.get("ts"), "lastBytes": last.get("bytes"), "serverCopies": len(local_copies),
+            "lastServerCopy": local_copies[-1].stem.replace("pulso-", "") if local_copies else None}
 
 
 @app.get("/api/export/samples.csv")

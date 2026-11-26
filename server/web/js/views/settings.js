@@ -1,5 +1,5 @@
 import { html, useState, useEffect } from '../../vendor/preact-htm.js';
-import { useApi, useStore, api, toast, store, n, getTheme, setTheme } from '../core.js';
+import { useApi, useStore, api, toast, store, n, ago, getTheme, setTheme } from '../core.js';
 import { Card, Stat, Spinner, Seg } from '../ui.js';
 import { Page } from '../layout.js';
 import { Icon } from '../icons.js';
@@ -28,6 +28,7 @@ export function SettingsView() {
       <${Card} span="6" title="Notificaciones" icon=${html`<${Icon} n="send" />`}><${Notifs} s=${status.settings} /><//>
       <${Card} span="6" title="Strava" icon=${html`<${Icon} n="trend" />`}><${Strava} st=${status.strava} /><//>
       <${Card} span="6" title="Strong y app Salud" icon=${html`<${Icon} n="heart" />`}><${Health} s=${status.settings} /><//>
+      <${Card} span="12" title="Copia de seguridad" icon=${html`<${Icon} n="download" />`}><${Backup} /><//>
       <${Card} span="12" title="Datos" icon=${html`<${Icon} n="report" />`}><${Data} status=${status} /><//>
       <${Card} span="12" title="Coach IA (opcional, de pago)" icon=${html`<${Icon} n="spark" />`}>
         <details><summary class="small muted" style="cursor:pointer">Pulso funciona completo sin IA. Si algún día quieres el chat con Claude, el análisis redactado o planes generados por IA, configúralo aquí.</summary>
@@ -201,5 +202,28 @@ function Data({ status }) {
       <div class="row"><input type="text" placeholder="Escribe BORRAR" value=${confirm} onInput=${(e) => setConfirm(e.target.value)} style="flex:1" /><button class="btn danger" disabled=${confirm !== 'BORRAR'} onClick=${wipe}>Borrar todo</button></div>
       <div class="tiny faint">Las copias de seguridad diarias (04:00, 14 días) se guardan en el volumen del servidor.</div>
     </div>
+  </div>`;
+}
+
+// A copy off the server: the nightly copies live on the same disk, so a broken disk would take both.
+function Backup() {
+  const st = useApi('/export/backup-status');
+  const d = st.data;
+  const days = d?.lastDownload ? (Date.now() / 1000 - d.lastDownload) / 86400 : null;
+  const url = `${location.origin}/api/export/backup.zip`;
+  return html`<div class="col" style="gap:10px">
+    <div class="small">El servidor guarda cada noche una copia de la base de datos (${d ? `${d.serverCopies} guardadas${d.lastServerCopy ? `, la última del ${d.lastServerCopy}` : ''}` : '…'}), pero en el mismo disco: si el disco falla, se pierden las dos. Guarda de vez en cuando una copia <b>fuera</b> del servidor.</div>
+    <div class="row between">
+      <span class="small">Última copia descargada: <b class=${days == null || days > 30 ? 'bad' : days > 10 ? 'warn' : ''}>${d?.lastDownload ? ago(d.lastDownload * 1000) : 'nunca'}</b>${d?.lastBytes ? html` <span class="muted">(${n(d.lastBytes / 1048576, 1)} MB)</span>` : ''}</span>
+      <a class="btn small primary" href="/api/export/backup.zip" onClick=${() => setTimeout(() => st.reload(), 4000)}><${Icon} n="download" />Descargar copia completa</a>
+    </div>
+    <div class="tiny muted">Un .zip con la base de datos, las muestras y los bloques en crudo de la pulsera, y un LEEME con los pasos para restaurarla. No incluye tus claves (Telegram, Strava, Anthropic).</div>
+    <details><summary class="small" style="cursor:pointer"><b>Que se guarde sola cada semana en iCloud</b> (Atajo del iPhone)</summary>
+      <ol class="small" style="margin:8px 0 0 18px;padding:0;display:flex;flex-direction:column;gap:6px">
+        <li>Atajos › <b>Automatización</b> › Nueva › <b>Hora del día</b>: semanal, por ejemplo domingo a las 10:00 › «Ejecutar inmediatamente».</li>
+        <li>Acción <b>Obtener contenido de URL</b> con esta dirección:<${CopyField} value=${url} /></li>
+        <li>Acción <b>Guardar archivo</b>: carpeta iCloud Drive › Pulso, con «Preguntar dónde guardar» desactivado y «Sobrescribir si existe» activado si solo quieres la última.</li>
+      </ol>
+      <div class="tiny faint" style="margin-top:6px">Tailscale tiene que estar activo en el iPhone a esa hora. Aquí verás la fecha de la última copia descargada.</div></details>
   </div>`;
 }

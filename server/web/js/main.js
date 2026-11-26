@@ -15,6 +15,7 @@ import { RecoveryView } from './views/recovery.js';
 import { LoadView } from './views/load.js';
 import { TrendsView } from './views/trends.js';
 import { WeeklyView } from './views/weekly.js';
+import { CompareView } from './views/compare.js';
 import { TrainingView } from './views/training.js';
 import { CoachView } from './views/coach.js';
 import { LiveView } from './views/live.js';
@@ -38,6 +39,7 @@ export const ROUTES = [
   { id: 'carga', title: 'Esfuerzo y carga', icon: 'bolt', view: LoadView, group: 'Análisis' },
   { id: 'tendencias', title: 'Tendencias', icon: 'trend', view: TrendsView, group: 'Análisis' },
   { id: 'semanal', title: 'Informe semanal', icon: 'report', view: WeeklyView, group: 'Análisis' },
+  { id: 'comparar', title: 'Comparar', icon: 'trend', view: CompareView, group: 'Análisis' },
   { id: 'diario', title: 'Diario de hábitos', icon: 'book', view: JournalView, group: 'Análisis' },
   { id: 'plan', title: 'Plan y progreso', icon: 'dumbbell', view: TrainingView, group: 'Más' },
   { id: 'directo', title: 'En directo', icon: 'live', view: LiveView, group: 'Más' },
@@ -51,7 +53,7 @@ export const ROUTES = [
 ];
 const TABS = ['hoy', 'salud', 'sueno', 'entreno', 'bienestar'];
 // pantallas que, en el móvil, se consideran dentro de cada pestaña
-const TAB_OF = { dia: 'hoy', pulsera: 'hoy', ajustes: 'hoy', recuperacion: 'salud', carga: 'salud', tendencias: 'salud', semanal: 'salud', mas: 'salud',
+const TAB_OF = { dia: 'hoy', pulsera: 'hoy', ajustes: 'hoy', recuperacion: 'salud', carga: 'salud', tendencias: 'salud', semanal: 'salud', comparar: 'salud', mas: 'salud',
   plan: 'entreno', directo: 'entreno', sesion: 'entreno', diario: 'bienestar', cuerpo: 'bienestar' };
 
 function useRoute() {

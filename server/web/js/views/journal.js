@@ -84,7 +84,8 @@ export function JournalView() {
           <div class="row between small"><span>${x.label}</span><span class=${`num ${x.delta >= 0 ? 'good' : 'bad'}`}><b>${x.delta > 0 ? '+' : ''}${n(x.delta)} puntos</b> <span class="muted">(${x.n} días)</span></span></div>
           <div style="position:relative;height:6px;background:var(--panel-2);border-radius:99px"><div style=${{ position: 'absolute', top: 0, bottom: 0, borderRadius: '99px', background: x.delta >= 0 ? C.green : C.red, left: x.delta >= 0 ? '50%' : `${50 + Math.max(-50, x.delta * 2)}%`, width: `${Math.min(50, Math.abs(x.delta) * 2)}%` }}></div></div></div>`)
           : html`<${Empty} icon="📓" title="Aún sin conclusiones">Cuando un hábito tenga al menos 3 días con y 3 sin anotar, verás aquí cómo cambia tu recuperación del día siguiente.<//>`}
-        <div class="tiny faint">Diferencia media de recuperación a la mañana siguiente entre los días con y sin el hábito. Es una asociación, no prueba que sea la causa.</div><//>
+        <div class="tiny faint">Diferencia media de recuperación a la mañana siguiente entre los días con y sin el hábito. Es una asociación, no prueba que sea la causa.</div>
+        <a class="small" href="#/comparar">Ver el efecto en el sueño, la VFC y la FC en reposo →</a><//>
       <${Card} span="12" title="Últimos días" icon=${html`<${Icon} n="calendar" />`}>
         ${(entries.data || []).length ? html`<div class="col" style="gap:0">${(entries.data || []).slice(0, 21).map((e) => {
           const done = habits.filter((h) => (e.answers[h.key] || 0) > 0);

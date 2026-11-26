@@ -507,3 +507,12 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 0.88rem; font-var
   .tabbar a { font-size: 0.64rem; }
   .tn-big { font-size: 2.5rem; }
 }
+
+/* Comparar */
+.cmp-row { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-bottom: 0.5px solid var(--line); }
+.cmp-row:last-of-type { border-bottom: none; }
+.cmp-bars { display: flex; flex-direction: column; gap: 4px; }
+.cmp-bar { display: flex; align-items: center; gap: 8px; }
+.cmp-bar .track { flex: 1; height: 7px; border-radius: 99px; background: var(--fill); overflow: hidden; }
+.cmp-bar .track > i { display: block; height: 100%; border-radius: 99px; }
+.cmp-bar > b, .cmp-bar > span:last-child { min-width: 68px; text-align: right; }
