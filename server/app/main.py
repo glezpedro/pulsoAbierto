@@ -692,9 +692,31 @@ async def body_del(bid: int):
     return {"ok": True}
 
 
-@app.get("/api/journal/questions")
-async def journal_questions():
-    return [{"key": k, "text": t, "short": s} for k, t, s in reports.JOURNAL_QUESTIONS]
+@app.get("/api/journal/habits")
+async def journal_habits():
+    return {"groups": reports.JOURNAL_GROUPS + ["Mis hábitos"], "habits": reports.journal_catalog()}
+
+
+@app.put("/api/journal/habits")
+async def journal_habits_put(p: dict = Body(...)):
+    """Which habits to show and the user's own ones: {active: [keys], custom: [{label, kind?, unit?, key?}]}."""
+    import re
+    import unicodedata
+    custom = []
+    for c in (p.get("custom") or [])[:30]:
+        label = str(c.get("label") or "").strip()[:40]
+        if not label:
+            continue
+        key = str(c.get("key") or "")
+        if not re.fullmatch(r"c_[a-z0-9_]{1,30}", key):   # only safe keys; otherwise derived from the name
+            key = "c_" + re.sub(r"[^a-z0-9]+", "_", unicodedata.normalize("NFKD", label).encode("ascii", "ignore").decode().lower()).strip("_")[:30]
+        custom.append({"key": key, "label": label, "kind": "num" if c.get("kind") == "num" else "si", "unit": str(c.get("unit") or "")[:12]})
+    known = {h[0] for h in reports.JOURNAL_HABITS} | {c["key"] for c in custom}
+    active = [k for k in dict.fromkeys(p.get("active") or []) if k in known]
+    s = settings()
+    s["journalHabits"] = {"active": active, "custom": custom}
+    db.kv_set("settings", s)
+    return {"groups": reports.JOURNAL_GROUPS + ["Mis hábitos"], "habits": reports.journal_catalog()}
 
 
 @app.get("/api/journal")
@@ -997,7 +1019,7 @@ async def demo(p: dict = Body(default={})):
         db.ex("INSERT INTO body(date, weight_kg, body_fat, waist, chest, arm, neck, notes) VALUES(?,?,?,?,?,?,?,?)", (now(), 77.1, 16.6, 82, 102, 35.5, 38, "demo"))
     for i in range(days, 0, -1):
         k = add_days(today_key(), -i)
-        ans = {q[0]: (1 if random.random() < 0.3 else 0) for q in reports.JOURNAL_QUESTIONS[:10]}
+        ans = {k: (1 if random.random() < 0.3 else 0) for k in reports.JOURNAL_DEFAULT_ACTIVE}
         db.ex("INSERT OR IGNORE INTO journal(day_key, answers, notes, updated_at) VALUES(?,?,?,?)", (k, json.dumps(ans), "", now()))
     db.kv_set("last_sync_ts", now())
     db.kv_set("device", {"battery": 76, "charging": False, "name": "WHOOP 4C0000000 (demo)", "firmware": "MAXIM 41.17.6.0 · NORDIC 17.2.2.0", "seen": now()})

@@ -237,30 +237,75 @@ def insights(days: int = 90) -> list[str]:
     return out
 
 
-JOURNAL_QUESTIONS = [
-    ("alcohol", "¿Tomaste alcohol?", "alcohol"), ("late_caffeine", "¿Cafeína después de las 14:00?", "cafeína tarde"),
-    ("late_meal", "¿Cena copiosa o tarde?", "cena tarde"), ("screens", "¿Pantallas en la cama?", "pantallas en cama"),
-    ("work_stress", "¿Día estresante?", "estrés"), ("meditation", "¿Meditaste o hiciste respiración?", "meditación"),
-    ("stretching", "¿Estiramientos/movilidad?", "movilidad"), ("sauna", "¿Sauna o baño caliente?", "sauna"),
-    ("cold", "¿Ducha fría / baño de hielo?", "frío"), ("hydration", "¿Bebiste ≥2 L de agua?", "hidratación"),
-    ("reading", "¿Leíste antes de dormir?", "lectura"), ("magnesium", "¿Suplemento para dormir?", "suplemento sueño"),
-    ("sick", "¿Te sentiste enfermo?", "enfermo"), ("travel", "¿Viajaste?", "viaje"),
-    ("sunlight", "¿Luz solar por la mañana?", "sol mañana"), ("protein", "¿Objetivo de proteína cumplido?", "proteína"),
-    ("late_workout", "¿Entrenaste tarde (después de las 20:00)?", "entreno tarde"), ("nap", "¿Echaste siesta?", "siesta"),
+# Catálogo del diario de hábitos: (clave, nombre corto, grupo, icono, tipo, unidad, «sienta bien» True/False/None).
+# Tipo "si" = sí/no; "num" = cantidad (0 = no). Las claves antiguas se conservan para no perder lo ya anotado.
+JOURNAL_GROUPS = ["Descanso", "Comida y bebida", "Entreno y cuerpo", "Mente", "Salud"]
+JOURNAL_HABITS = [
+    ("screens", "Pantallas en la cama", "Descanso", "watch", "si", "", False),
+    ("reading", "Leer antes de dormir", "Descanso", "book", "si", "", True),
+    ("nap", "Siesta", "Descanso", "sun", "si", "", None),
+    ("party", "Salir / trasnochar", "Descanso", "sleep", "si", "", False),
+    ("sunlight", "Luz solar por la mañana", "Descanso", "sun", "si", "", True),
+    ("magnesium", "Suplemento para dormir", "Descanso", "drop", "si", "", True),
+    ("alcohol", "Alcohol", "Comida y bebida", "drop", "num", "copas", False),
+    ("caffeine", "Cafés", "Comida y bebida", "flame", "num", "tazas", None),
+    ("late_caffeine", "Cafeína después de las 14:00", "Comida y bebida", "flame", "si", "", False),
+    ("late_meal", "Cena copiosa o tarde", "Comida y bebida", "flame", "si", "", False),
+    ("junk", "Comida basura", "Comida y bebida", "flame", "si", "", False),
+    ("water", "Agua", "Comida y bebida", "drop", "num", "litros", True),
+    ("protein", "Proteína suficiente", "Comida y bebida", "dumbbell", "si", "", True),
+    ("hard_training", "Entreno duro", "Entreno y cuerpo", "dumbbell", "si", "", None),
+    ("rest_day", "Día de descanso", "Entreno y cuerpo", "leaf", "si", "", True),
+    ("late_workout", "Entreno después de las 20:00", "Entreno y cuerpo", "bolt", "si", "", False),
+    ("stretching", "Estiramientos / movilidad", "Entreno y cuerpo", "body", "si", "", True),
+    ("creatine", "Creatina", "Entreno y cuerpo", "drop", "si", "", None),
+    ("sauna", "Sauna o baño caliente", "Entreno y cuerpo", "temp", "si", "", True),
+    ("cold", "Ducha fría / hielo", "Entreno y cuerpo", "temp", "si", "", None),
+    ("work_stress", "Día estresante", "Mente", "mind", "si", "", False),
+    ("meditation", "Meditación / respiración", "Mente", "wind", "si", "", True),
+    ("social", "Tiempo con gente", "Mente", "user", "si", "", True),
+    ("sick", "Enfermo", "Salud", "heart", "si", "", False),
+    ("travel", "Viaje", "Salud", "plane", "si", "", None),
+    ("medication", "Medicación", "Salud", "drop", "si", "", None),
 ]
+JOURNAL_DEFAULT_ACTIVE = ["alcohol", "caffeine", "late_meal", "screens", "party", "hard_training", "rest_day",
+                          "creatine", "stretching", "work_stress", "water", "sick"]
+
+
+def journal_config() -> dict:
+    """Active habits and the user's own ones (settings.journalHabits)."""
+    from .core import settings
+    cfg = settings().get("journalHabits") or {}
+    custom = [c for c in (cfg.get("custom") or []) if c.get("key") and c.get("label")]
+    keys = {h[0] for h in JOURNAL_HABITS} | {c["key"] for c in custom}
+    active = [k for k in (cfg.get("active") or JOURNAL_DEFAULT_ACTIVE) if k in keys]
+    return {"active": active, "custom": custom}
+
+
+def journal_catalog() -> list[dict]:
+    cfg = journal_config()
+    out = [{"key": k, "label": l, "group": g, "icon": i, "kind": t, "unit": u, "good": good, "custom": False}
+           for k, l, g, i, t, u, good in JOURNAL_HABITS]
+    out += [{"key": c["key"], "label": c["label"], "group": "Mis hábitos", "icon": c.get("icon") or "star", "kind": c.get("kind") or "si",
+             "unit": c.get("unit") or "", "good": None, "custom": True} for c in cfg["custom"]]
+    for h in out:
+        h["active"] = h["key"] in cfg["active"]
+    return out
 
 
 def journal_impact() -> list[dict]:
+    """Next-morning recovery on days with vs without each habit (≥ 3 days of each)."""
     rec = {r["day_key"]: json.loads(r["metrics"]).get("recovery") for r in db.q("SELECT day_key, metrics FROM days WHERE samples > 0")}
-    entries = db.q("SELECT day_key, answers FROM journal")
+    entries = [(e["day_key"], json.loads(e["answers"])) for e in db.q("SELECT day_key, answers FROM journal")]
+    labels = {h["key"]: h["label"] for h in journal_catalog()}
     out = []
-    for key, _, short in JOURNAL_QUESTIONS:
+    for key, label in labels.items():
         yes, no = [], []
-        for e in entries:
-            r = rec.get(add_days(e["day_key"], 1))
-            if r is None:
+        for day, ans in entries:
+            r = rec.get(add_days(day, 1))
+            if r is None or key not in ans:     # only days where the habit was actually recorded
                 continue
-            (yes if json.loads(e["answers"]).get(key) else no).append(r)
+            (yes if (ans.get(key) or 0) > 0 else no).append(r)
         if len(yes) >= 3 and len(no) >= 3:
-            out.append({"key": key, "label": short, "delta": mean(yes) - mean(no), "n": len(yes)})
+            out.append({"key": key, "label": label, "delta": mean(yes) - mean(no), "n": len(yes), "nNo": len(no)})
     return sorted(out, key=lambda x: -abs(x["delta"]))

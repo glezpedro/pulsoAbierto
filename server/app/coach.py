@@ -95,7 +95,7 @@ def data_context(days: int = 30) -> str:
             out.append(f"- {local(s['ts']).strftime('%d/%m %H:%M')}: RMSSD {d.get('rmssd', 0):.0f} ms, FC {d.get('hr', 0):.0f}")
     jr = db.q("SELECT day_key, answers, notes FROM journal ORDER BY day_key DESC LIMIT 7")
     if jr:
-        names = {k: s for k, _, s in reports.JOURNAL_QUESTIONS}
+        names = {h["key"]: h["label"] for h in reports.journal_catalog()}
         out.append("\n## Diario de hábitos")
         for j in jr:
             yes = [names.get(k, k) for k, v in json.loads(j["answers"]).items() if v]

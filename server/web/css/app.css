@@ -439,6 +439,21 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 0.88rem; font-var
 .nerd summary { cursor: pointer; display: flex; gap: 8px; align-items: center; font-weight: 600; list-style: none; }
 .nerd summary::-webkit-details-marker { display: none; }
 
+/* ---------- diario de hábitos ---------- */
+.journal { gap: 10px; }
+.habit { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 4px; border: none; border-bottom: 0.5px solid var(--line);
+  background: none; color: var(--fg); font-size: 0.97rem; cursor: pointer; text-align: left; }
+.habit:last-child { border-bottom: none; }
+.hb-ic { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; flex: none; background: var(--fill); color: var(--muted); }
+.habit.on .hb-ic { background: color-mix(in srgb, var(--mind) 20%, transparent); color: var(--mind); }
+.hb-check { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font-weight: 700; color: #fff; flex: none; }
+.habit.on .hb-check { background: var(--mind); border-color: var(--mind); }
+.stepper { display: inline-flex; align-items: center; gap: 2px; background: var(--fill); border-radius: 10px; padding: 2px; }
+.stepper button { width: 34px; height: 30px; border: none; background: none; color: var(--accent); font-size: 1.2rem; font-weight: 700; cursor: pointer; border-radius: 8px; }
+.stepper button:disabled { color: var(--faint); cursor: default; }
+.stepper b { min-width: 30px; text-align: center; }
+.habit.on .stepper { background: color-mix(in srgb, var(--mind) 16%, transparent); }
+
 /* ---------- Bienestar ---------- */
 .well-tile { flex-direction: row; align-items: center; gap: 12px; color: inherit; padding: 13px 14px; }
 
