@@ -58,9 +58,9 @@ export function TodayDetail({ onBack }) {
       <${Card} span="12" title="Métricas clave" icon=${html`<${Icon} n="heart" />`}><${KeyTiles} m=${m} base=${data.baseline} showSpO2=${status?.settings?.showSpO2} /><//>
       <${Card} span="6" title="Resumen del día" icon=${html`<${Icon} n="report" />`}><${Analysis} data=${data} /><//>
       <${Card} span="6" title="Noche" icon=${html`<${Icon} n="sleep" />`} right=${html`<a href="#/sueno" class="small">Ver sueño</a>`}><${SleepMini} m=${m} rep=${rep} /><//>
-      <${Card} span="12" title="Frecuencia cardiaca y sensores" icon=${html`<${Icon} n="live" />`}><${DayChart} date=${date} rep=${rep} /><//>
+      <${Card} span="12" title="Frecuencia cardiaca y sensores" icon=${html`<${Icon} n="live" />`}><${DayChart} date=${date} rep=${rep} workouts=${data.workouts} /><//>
       <${Card} span="6" title="Estrés" icon=${html`<${Icon} n="stress" />`}><${StressChart} rep=${rep} m=${m} /><//>
-      <${Card} span="6" title="Actividades y entrenos" icon=${html`<${Icon} n="dumbbell" />`}><${Activities} rep=${rep} workouts=${data.workouts} events=${data.events} /><//>
+      <${Card} span="6" title="Entrenos" icon=${html`<${Icon} n="dumbbell" />`}><${Activities} rep=${rep} workouts=${data.workouts} events=${data.events} /><//>
     </div>`}
   <//>`;
 }
@@ -179,11 +179,11 @@ function SleepMini({ m, rep }) {
     <div class="row" style="gap:16px"><span class="small">Puntuación <b>${n(m.sleepScore)}</b></span><span class="small">Eficiencia <b>${n(rep.sleepScore?.efficiency)}%</b></span><span class="small">Consistencia <b>${n(rep.sleepScore?.consistency)}</b></span></div>`;
 }
 
-function DayChart({ date, rep }) {
+function DayChart({ date, rep, workouts }) {
+  const acts = (workouts || []).filter((w) => w.source !== 'strap');     // only sessions you recorded, marked or imported
   const [mode, setMode] = useState('hr');
   const s = rep.metrics.dayStart || 0;
   const series = useApi(mode === 'hr' ? null : `/series?frm=${s - 6 * 3600}&to=${s + 86400}&step=180`, [date, mode]);
-  const acts = rep.activities || [];
   const sleep = [rep.sleep, ...(rep.naps || [])].filter(Boolean);
   const bands = { id: 'bands', beforeDatasetsDraw(c) {
     const { ctx, chartArea: a, scales: { x } } = c;
@@ -247,18 +247,14 @@ function StressChart({ rep, m }) {
   });
   return html`<${ChartBox} config=${cfg} height=${150} deps=${[rep.generatedAt]} />
     <div class="row between"><span class="small">Media <b>${n(m.avgStress, 1)}</b>/3 · alto ${hm(m.highStressMin || 0)}</span>
-    <div class="legend"><span><i style="background:${C.green}"></i>Bajo</span><span><i style="background:${C.yellow}"></i>Medio</span><span><i style="background:${C.red}"></i>Alto</span><span><i style=${{ background: alpha(C.strain, 0.6) }}></i>Actividad</span></div></div>`;
+    <div class="legend"><span><i style="background:${C.green}"></i>Bajo</span><span><i style="background:${C.yellow}"></i>Medio</span><span><i style="background:${C.red}"></i>Alto</span><span><i style=${{ background: alpha(C.strain, 0.6) }}></i>Entreno</span></div></div>`;
 }
 
 function Activities({ rep, workouts, events }) {
-  const acts = rep.activities || [];
+  const ws = workouts?.filter((w) => w.source !== 'strap') || [];
   return html`
-    ${!acts.length && !workouts?.length && html`<div class="small muted">Sin actividades detectadas ni entrenos este día.</div>`}
-    ${acts.map((a) => html`<div class="col" style="gap:6px">
-      <div class="row between"><div><b class="num">${hhmm(a.start)}–${hhmm(a.end)}</b> <span class="small muted">${Math.round((a.end - a.start) / 60)} min · FC ${n(a.strain.avgHR)} · ${n(a.strain.kcal)} kcal</span></div>
-      <b class="num" style=${{ color: C.strain }}>${n(a.strain.strain, 1)}</b></div>
-      <${ZoneBar} zones=${a.strain.zoneSeconds} /></div>`)}
-    ${workouts?.filter((w) => w.source !== 'strap').map((w) => html`<a class="list-item" href=${`#/entreno?w=${encodeURIComponent(w.uid)}`} style="color:inherit">
+    ${!ws.length && html`<div class="small muted">Sin entrenos este día. <a href="#/entreno?marcar=1">Marcar uno</a></div>`}
+    ${ws.map((w) => html`<a class="list-item" href=${`#/entreno?w=${encodeURIComponent(w.uid)}`} style="color:inherit">
       <span class="ic"><${Icon} n="dumbbell" /></span><span class="grow"><b>${w.name}</b><div class="small muted">${hhmm(w.start)} · ${w.source}</div></span>
       ${w.strain != null && html`<b style=${{ color: C.strain }}>${n(w.strain, 1)}</b>`}</a>`)}
     ${events?.length > 0 && html`<div class="col" style="gap:2px"><div class="tiny muted">EVENTOS DE LA PULSERA</div>

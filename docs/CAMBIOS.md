@@ -8,6 +8,9 @@
 - **Historial de entrenos** pensado para el móvil: por meses, con deporte, distancia, pulso y esfuerzo, y cargando
   por tandas (años de Strong y Strava). Al tocar una sesión se abre su detalle.
 - Las sesiones sin pulsera muestran la gráfica de pulso del archivo del reloj.
+- **Se acabó la «Actividad detectada»**: la pulsera ya no crea entrenos ni avisa por su cuenta; las que había se borran.
+  Ahora los entrenos son solo los que grabas, importas o **marcas** («Marcar entreno»: deporte, día y horas; el pulso,
+  el esfuerzo y las zonas salen de la pulsera).
 
 ## 25 de noviembre de 2026
 

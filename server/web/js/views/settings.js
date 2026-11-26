@@ -102,7 +102,6 @@ function Notifs({ s }) {
       <input type="time" value=${s.weeklyTime} onChange=${(e) => putSettings({ weeklyTime: e.target.value })} style="width:auto" /></div>
     ${sw('notifyNoSync', 'Recordatorio si llevas más de 20 h sin sincronizar')}
     ${sw('notifyBattery', 'Batería baja de la pulsera (20 % y 10 %)')}
-    ${sw('notifyWorkouts', 'Actividad detectada por la pulsera')}
     ${sw('notifyStrava', 'Actividades nuevas de Strava')}`;
 }
 

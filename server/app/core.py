@@ -76,7 +76,6 @@ DEFAULT_SETTINGS = {
     "notifyWeekly": True,
     "notifyNoSync": True,
     "notifyBattery": True,
-    "notifyWorkouts": True,
     "notifyStrava": True,
     "weeklyDay": 0,              # 0 = lunes (informe de la semana anterior)
     "weeklyTime": "08:30",

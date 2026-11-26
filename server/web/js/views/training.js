@@ -3,7 +3,7 @@ import { useApi, useStore, api, toast, store, n, hm, hhmm, C, ZONE_COLORS, today
 import { Card, Stat, ChartBox, Seg, Empty, Spinner, Modal, ZoneTable, ZoneBar, timeX, Md } from '../ui.js';
 import { Page } from '../layout.js';
 import { Icon } from '../icons.js';
-export const SOURCE_ES = { live: 'En directo', strap: 'Pulsera', strong: 'Strong', strava: 'Strava', manual: 'Manual', health: 'Salud' };
+export const SOURCE_ES = { live: 'En directo', strap: 'Pulsera', strong: 'Strong', strava: 'Strava', manual: 'Marcado', health: 'Salud' };
 import { RouteMap } from '../charts.js';
 
 const GOALS = [['hypertrophy', 'Hipertrofia'], ['strength', 'Fuerza'], ['fatLoss', 'Pérdida de grasa'], ['endurance', 'Resistencia'], ['hybrid', 'Híbrido'], ['health', 'Salud general']];
@@ -111,7 +111,7 @@ function PlanBuilder({ open, onClose }) {
 }
 
 // ------------------------------------------------------------ history
-export function HistoryTab({ onOpen }) {
+export function HistoryTab({ onOpen, onMark }) {
   const [src, setSrc] = useState('');
   const list = useApi(`/workouts?days=3650${src ? `&source=${src}` : ''}`, [src]);
   const { status } = useStore();
@@ -139,10 +139,11 @@ export function HistoryTab({ onOpen }) {
           <label class="btn small">${busy === 'stravazip' ? html`<span class="spinner"></span>` : html`<${Icon} n="plus" />`}Importar exportación de Strava<input type="file" accept=".zip,.csv,application/zip,text/csv" onChange=${stravaExport} hidden /></label>
           ${status?.strava?.connected && html`<button class="btn small" onClick=${stravaImport} disabled=${!!busy}>${busy === 'strava' ? html`<span class="spinner"></span>` : html`<${Icon} n="sync" />`}Importar Strava</button>`}
           <a class="btn small" href="#/sesion"><${Icon} n="play" />Grabar entreno</a>
+          <button class="btn small" onClick=${onMark}><${Icon} n="clock" />Marcar entreno</button>
         </div>
         <select value=${src} onChange=${(e) => setSrc(e.target.value)} style="width:auto">
-          <option value="">Todas las fuentes</option><option value="strap">Detectados por la pulsera</option><option value="live">Grabados en directo</option>
-          <option value="strong">Strong</option><option value="strava">Strava</option><option value="manual">Manual</option></select>
+          <option value="">Todas las fuentes</option><option value="live">Grabados en directo</option>
+          <option value="strong">Strong</option><option value="strava">Strava</option><option value="manual">Marcados</option></select>
       </div>
       <div class="tiny faint">Strong: Perfil › Ajustes › Exportar datos de Strong → súbelo aquí, o en el iPhone usa el Atajo «Enviar a Pulso» (instrucciones en <a href="#/ajustes">Ajustes</a>). Se cruza con la FC de la pulsera para calcular el esfuerzo de cada sesión.<br />Strava: strava.com › Ajustes › Mi cuenta › «Descarga o elimina tu cuenta» › Solicitar archivo; te llega por correo un .zip → súbelo tal cual (de él solo se leen las actividades: rutas, pulso, distancia). Puedes volver a subirlo cuando quieras: solo añade lo nuevo.</div><//>
     <${Card} span="12">${list.data ? html`<${WorkoutList} list=${list.data} onOpen=${onOpen} />` : html`<${Spinner} />`}<//>
@@ -154,7 +155,7 @@ const SPORT_ICON = { Carrera: 'run', Ciclismo: 'bike', Caminata: 'walk', Fuerza:
 // Phone-friendly history: one row per session, grouped by month, loaded in pages (years of Strong/Strava)
 function WorkoutList({ list, onOpen }) {
   const [shown, setShown] = useState(60);
-  if (!list.length) return html`<div class="small muted">Sin entrenos. Importa Strong o Strava, graba uno o deja que la pulsera los detecte.</div>`;
+  if (!list.length) return html`<div class="small muted">Sin entrenos. Graba uno, márcalo después («Marcar entreno») o importa Strong o Strava.</div>`;
   const rows = list.slice().sort((a, b) => b.start - a.start);
   const out = [];
   let month = '';
@@ -253,4 +254,54 @@ export function ProgressTab() {
         type: 'bar', data: { labels: d.weeklyVolume.slice(-20).map((w) => w.week.split('-')[1]), datasets: [{ data: d.weeklyVolume.slice(-20).map((w) => w.kg / 1000), backgroundColor: C.strain, borderRadius: 4 }] },
         options: { plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${n(c.raw, 1)} t` } } }, scales: { x: { grid: { display: false } }, y: { title: { display: true, text: 'toneladas' } } } } })} /><//>
   </div>`;
+}
+
+// ------------------------------------------------------------ mark a session afterwards
+// The strap no longer creates sessions on its own: you say when you trained and Pulso takes the heart
+// rate of that time from the strap (effort, zones, calories).
+const MARK_SPORTS = [['Carrera', 'run'], ['Fuerza', 'dumbbell'], ['Ciclismo', 'bike'], ['Caminata', 'walk'], ['HIIT', 'bolt'], ['Natación', 'drop'], ['Otro', 'live']];
+const pad = (x) => String(x).padStart(2, '0');
+const hmIn = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+export function MarkWorkout({ open, onClose, onSaved }) {
+  const init = () => {
+    const end = new Date(Math.floor(Date.now() / 300000) * 300000);
+    const start = new Date(end.getTime() - 3600000);
+    return { sport: 'Fuerza', date: todayKey(start), start: hmIn(start), end: hmIn(end), name: '' };
+  };
+  const [f, setF] = useState(init);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => { if (open) { setF(init()); setErr(''); } }, [open]);
+  if (!open) return null;
+  const up = (k, v) => setF({ ...f, [k]: v });
+  const t0 = new Date(`${f.date}T${f.start}`).getTime() / 1000;
+  let t1 = new Date(`${f.date}T${f.end}`).getTime() / 1000;
+  if (t1 <= t0) t1 += 86400;                       // e.g. 23:30 → 00:30
+  const mins = Math.round((t1 - t0) / 60);
+  const save = async () => {
+    if (!(t0 > 0)) return setErr('Revisa la fecha y la hora de inicio.');
+    if (t1 > Date.now() / 1000 + 300) return setErr('Ese rato todavía no ha pasado: para entrenar ahora usa «Grabar entreno».');
+    if (mins < 5 || mins > 600) return setErr('La sesión tiene que durar entre 5 minutos y 10 horas.');
+    setBusy(true); setErr('');
+    try {
+      const w = await api('/workouts', { method: 'POST', json: { uid: `manual-${t0}`, source: 'manual', start: t0, end: t1, sport: f.sport, name: f.name.trim() || f.sport } });
+      toast(w.strain != null ? `Entreno guardado · esfuerzo ${n(w.strain, 1)} · FC media ${n(w.avg_hr)}` : 'Entreno guardado. No hay datos de la pulsera de ese rato (¿falta sincronizar?): el esfuerzo se calculará solo al sincronizar.', 6000);
+      store.bump(); onClose(); onSaved?.(w.uid);
+    } catch (e) { setErr(e.message); }
+    setBusy(false);
+  };
+  return html`<${Modal} open=${true} onClose=${onClose} title="Marcar entreno">
+    <div class="small muted">Dinos cuándo entrenaste y Pulso saca de la pulsera el pulso de ese rato: esfuerzo, zonas y calorías.</div>
+    <div class="chips">${MARK_SPORTS.map(([s, ic]) => html`<button class=${`chip ${f.sport === s ? 'on' : ''}`} onClick=${() => up('sport', s)}><${Icon} n=${ic} size=${14} /> ${s}</button>`)}</div>
+    <div class="field"><label>Día</label><input type="date" value=${f.date} max=${todayKey()} onInput=${(e) => up('date', e.target.value)} /></div>
+    <div class="row" style="gap:10px">
+      <div class="field grow"><label>Empezó</label><input type="time" value=${f.start} onInput=${(e) => up('start', e.target.value)} /></div>
+      <div class="field grow"><label>Terminó</label><input type="time" value=${f.end} onInput=${(e) => up('end', e.target.value)} /></div>
+    </div>
+    <div class="tiny muted">${mins > 0 ? `Duración: ${hm(mins)}` : ''}</div>
+    <div class="field"><label>Nombre (opcional)</label><input type="text" value=${f.name} placeholder=${f.sport} onInput=${(e) => up('name', e.target.value)} /></div>
+    ${err && html`<div class="small" style="color:var(--red, #ef4444)">${err}</div>`}
+    <div class="row"><button class="btn primary" onClick=${save} disabled=${busy}>${busy ? html`<span class="spinner"></span>` : null}Guardar</button></div>
+  <//>`;
 }

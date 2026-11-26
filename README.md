@@ -32,8 +32,8 @@ la noche, **a qué hora te acuestas y te levantas cuando mejor te recuperas**, �
 social, cronotipo, deuda de sueño y hora recomendada para acostarte.
 
 **Entreno** — sesiones en directo con FC, zonas, esfuerzo y calorías; al aire libre, **ruta GPS** dibujada con tus
-propios puntos (sin mapas de terceros), distancia, ritmo y **exportación GPX**. Entrenos detectados por la pulsera,
-importación de **Strong** y **Strava** (y subida a Strava con la curva de FC), planes periodizados que se adaptan a tu
+propios puntos (sin mapas de terceros), distancia, ritmo y **exportación GPX**. Entrenos marcados a posteriori (eliges deporte y horas y el pulso sale de la
+pulsera; nunca se crean solos), importación de **Strong** y **Strava** (también la exportación completa en .zip) (y subida a Strava con la curva de FC), planes periodizados que se adaptan a tu
 recuperación, progreso de 1RM y carga de entrenamiento (agudo/crónico).
 
 **Bienestar** — estrés del día, respiración guiada con biofeedback de VFC, medición de VFC matinal de 2 minutos,

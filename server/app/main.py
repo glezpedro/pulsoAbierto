@@ -33,6 +33,9 @@ async def lifespan(app: FastAPI):
         db.kv_set("analysis_version", analysis.ANALYSIS_VERSION)
         if n:
             log.info("análisis v%s: re-analizando %d días", analysis.ANALYSIS_VERSION, n)
+    # sessions are only the ones you record, mark or import: drop the ones the strap used to auto-detect
+    if n := db.ex("DELETE FROM workouts WHERE source='strap'"):
+        log.info("borrados %d entrenos detectados automáticamente", n)
     # second-hand strap: move the previous owner's samples (stored before the filter was on) out of the way
     try:
         raw.purge_previous_owner()

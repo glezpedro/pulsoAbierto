@@ -43,19 +43,6 @@ async def after_analysis(reps: list[dict]) -> None:
         db.kv_set("bedtime_plan", {"day": tk, "bedtime": bt})
 
 
-def workout_detected(a: dict) -> None:
-    if not settings()["notifyWorkouts"] or now() - a["end"] > 6 * 3600:
-        return
-    key = f"workout-{a['start']}"
-    if db.was_notified(key):
-        return
-    db.mark_notified(key)
-    st = a["strain"]
-    txt = (f"🏃 **Actividad detectada** {local(a['start']).strftime('%H:%M')}–{local(a['end']).strftime('%H:%M')} "
-           f"({(a['end'] - a['start']) // 60} min)\nEsfuerzo **{st['strain']:.1f}** · FC media {st.get('avgHR') or 0:.0f} · {st['kcal']:.0f} kcal")
-    asyncio.get_event_loop().create_task(telegram.send(txt))
-
-
 async def weekly_job(force_week: str | None = None) -> dict:
     wkey = force_week or week_key(add_days(today_key(), -7))
     rep = reports.weekly_report(wkey)

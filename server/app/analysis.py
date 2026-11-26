@@ -68,7 +68,6 @@ async def analyze_day(key: str) -> dict | None:
              ON CONFLICT(day_key) DO UPDATE SET metrics=excluded.metrics, report=excluded.report,
              updated_at=excluded.updated_at, dirty=0, samples=excluded.samples""",
           (key, s, json.dumps(m), json.dumps(rep), now(), n))
-    upsert_activities(rep)
     await fill_workout_hr(key, m.get("rhr"))
     return rep
 
@@ -87,34 +86,6 @@ async def fill_workout_hr(key: str, rhr: float | None) -> None:
         if st.get("coveredSeconds", 0) > 120:
             db.ex("UPDATE workouts SET strain=?, avg_hr=?, max_hr=?, zones=?, kcal=COALESCE(kcal, ?) WHERE uid=?",
                   (st["strain"], st.get("avgHR"), st.get("maxHR"), json.dumps(st["zoneSeconds"]), st["kcal"], w["uid"]))
-
-
-def upsert_activities(rep: dict) -> None:
-    """Auto-detected activities → workouts (or enrich an overlapping imported session)."""
-    for a in rep.get("activities", []):
-        st = a["strain"]
-        lo, hi = a["start"] - 20 * 60, a["end"] + 20 * 60
-        overlap = db.q("SELECT * FROM workouts WHERE start < ? AND end > ?", (hi, lo))
-        others = [o for o in overlap if o["source"] != "strap"]
-        if others:
-            o = others[0]
-            if o["strain"] is None or o["avg_hr"] is None:
-                db.ex("""UPDATE workouts SET strain=?, avg_hr=?, max_hr=?, zones=?, kcal=COALESCE(kcal, ?) WHERE uid=?""",
-                      (st["strain"], st.get("avgHR"), st.get("maxHR"), json.dumps(st["zoneSeconds"]), st["kcal"], o["uid"]))
-            db.ex("DELETE FROM workouts WHERE source='strap' AND start < ? AND end > ?", (hi, lo))
-            continue
-        existing = [o for o in overlap if o["source"] == "strap"]
-        if existing:
-            db.ex("""UPDATE workouts SET start=?, end=?, strain=?, avg_hr=?, max_hr=?, kcal=?, zones=? WHERE uid=?""",
-                  (a["start"], a["end"], st["strain"], st.get("avgHR"), st.get("maxHR"), st["kcal"],
-                   json.dumps(st["zoneSeconds"]), existing[0]["uid"]))
-        else:
-            db.ex("""INSERT OR IGNORE INTO workouts(uid, source, start, end, sport, name, strain, avg_hr, max_hr, kcal, zones, created_at)
-                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
-                  (f"strap-{a['start']}", "strap", a["start"], a["end"], "Actividad", "Actividad detectada", st["strain"],
-                   st.get("avgHR"), st.get("maxHR"), st["kcal"], json.dumps(st["zoneSeconds"]), now()))
-            from . import hooks
-            hooks.workout_detected(a)
 
 
 QUIET_SECONDS = 8   # wait for the upload to go quiet: during a sync every chunk marks the day dirty

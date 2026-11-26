@@ -7,7 +7,7 @@ import { Card, Spinner, ZoneTable } from '../ui.js';
 import { Icon } from '../icons.js';
 import { SyncButton, SyncProgress } from '../layout.js';
 import { strap } from '../ble/strap.js';
-import { PlanTab, HistoryTab, ProgressTab, WorkoutModal } from './training.js';
+import { PlanTab, HistoryTab, ProgressTab, WorkoutModal, MarkWorkout } from './training.js';
 import { zoneOf } from './live.js';
 import { RouteMap, distM, LineChart, FitnessChart } from '../charts.js';
 
@@ -20,21 +20,23 @@ export function EntrenoView() {
   const q = new URLSearchParams(location.hash.split('?')[1] || '');
   const [tab, setTab] = useState(q.get('w') ? 'hist' : 'parati');
   const [sel, setSel] = useState(q.get('w'));
+  const [marking, setMarking] = useState(q.has('marcar'));
   return html`<div class="page">
     <div class="topbar"><h1>Entreno</h1></div>
     <div class="pills">${[['parati', 'Para ti'], ['cal', 'Calendario'], ['hist', 'Historial'], ['plan', 'Plan'], ['prog', 'Progreso']].map(([v, l]) => html`
       <button class=${tab === v ? 'on' : ''} onClick=${() => setTab(v)}>${l}</button>`)}</div>
     <${SyncProgress} />
-    ${tab === 'parati' && html`<${ParaTi} onOpen=${setSel} />`}
+    ${tab === 'parati' && html`<${ParaTi} onOpen=${setSel} onMark=${() => setMarking(true)} />`}
     ${tab === 'cal' && html`<${Calendario} onOpen=${setSel} />`}
-    ${tab === 'hist' && html`<${HistoryTab} onOpen=${setSel} />`}
+    ${tab === 'hist' && html`<${HistoryTab} onOpen=${setSel} onMark=${() => setMarking(true)} />`}
     ${tab === 'plan' && html`<${PlanTab} />`}
     ${tab === 'prog' && html`<${ProgressTab} />`}
     <${WorkoutModal} uid=${sel} onClose=${() => setSel(null)} />
+    <${MarkWorkout} open=${marking} onClose=${() => setMarking(false)} onSaved=${setSel} />
   </div>`;
 }
 
-function ParaTi({ onOpen }) {
+function ParaTi({ onOpen, onMark }) {
   const ws = useApi('/workouts?days=28');
   const load = useApi('/load?days=60');
   const list = (ws.data || []).slice().sort((a, b) => b.start - a.start);
@@ -56,6 +58,10 @@ function ParaTi({ onOpen }) {
       </div>
       <span class="sb-play"><${Icon} n="play" size=${26} /></span>
     </a>
+    <a class="card span-7 plan-row" href="#" style="color:inherit;flex-direction:row;padding:14px 16px;border-bottom:none" onClick=${(e) => { e.preventDefault(); onMark(); }}>
+      <span class="pr-ic" style="background:color-mix(in srgb, var(--strain) 18%, transparent);color:var(--strain)"><${Icon} n="clock" size=${17} /></span>
+      <span class="col grow" style="gap:0"><b>Marcar un entreno que ya hiciste</b><span class="tiny muted">Elige deporte y horas; el pulso sale de la pulsera</span></span>
+      <${Icon} n="chev" size=${16} /></a>
     <div class="span-5 sport-grid">${SPORTS.map((s) => html`<a class="card sport-tile" href=${`#/sesion?sport=${encodeURIComponent(s.id)}`}>
       <span class="st-ic"><${Icon} n=${s.icon} size=${20} /></span><span class="small">${s.id}</span></a>`)}</div>
     <section class="card span-6">
@@ -64,7 +70,7 @@ function ParaTi({ onOpen }) {
         const d = byDay.get(k) || [];
         const strain = d.reduce((a, w) => Math.max(a, w.strain || 0), 0);
         return html`<div class="wd"><span class="tiny muted">${'LMXJVSD'[(keyDate(k).getDay() + 6) % 7]}</span>
-          <span class=${`wd-dot ${d.length ? 'on' : ''} ${k === t ? 'today' : ''}`} title=${d.map((w) => w.name).join(', ')}>${d.length ? n(strain, 0) : ''}</span></div>`;
+          <span class=${`wd-dot ${d.length ? 'on' : ''} ${k === t ? 'today' : ''}`} title=${d.map((w) => w.name).join(', ')}>${d.length ? (strain ? n(strain, 0) : '✓') : ''}</span></div>`;
       })}</div>
     </section>
     <section class="card span-6">
@@ -78,7 +84,7 @@ function ParaTi({ onOpen }) {
     </section>
     <section class="card span-12">
       <div class="card-h"><h2 style="color:var(--fg)">Últimos entrenos</h2></div>
-      ${!list.length ? html`<div class="small muted">Aún no hay entrenos. Graba uno con «Empezar una sesión», impórtalos de Strong o Strava (Historial) o deja que la pulsera los detecte sola.</div>`
+      ${!list.length ? html`<div class="small muted">Aún no hay entrenos. Graba uno con «Empezar una sesión», márcalo después de entrenar o impórtalos de Strong o Strava (Historial).</div>`
         : list.slice(0, 5).map((w) => html`<a class="plan-row" href="#" onClick=${(e) => { e.preventDefault(); onOpen(w.uid); }}>
           <span class="pr-ic" style="background:color-mix(in srgb, var(--strain) 18%, transparent);color:var(--strain)"><${Icon} n=${(SPORTS.find((s) => s.id === w.sport) || {}).icon || 'dumbbell'} size=${17} /></span>
           <span class="col grow" style="gap:0"><b>${w.name}</b><span class="tiny muted">${new Date(w.start * 1000).toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' })} · ${hm((w.end - w.start) / 60)}${w.distance_km ? ` · ${n(w.distance_km, 2)} km` : ''}${w.hasRoute ? ' · ruta' : ''}</span></span>
