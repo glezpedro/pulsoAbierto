@@ -69,7 +69,24 @@ async def analyze_day(key: str) -> dict | None:
              updated_at=excluded.updated_at, dirty=0, samples=excluded.samples""",
           (key, s, json.dumps(m), json.dumps(rep), now(), n))
     upsert_activities(rep)
+    await fill_workout_hr(key, m.get("rhr"))
     return rep
+
+
+async def fill_workout_hr(key: str, rhr: float | None) -> None:
+    """Imported sessions (Strong, manual…) of this day that still have no heart-rate data get their
+    effort, zones and calories from the strap samples, whatever the order of import and sync and even
+    if the strap did not detect the session as an activity (gym work often doesn't raise HR enough)."""
+    s, e = day_bounds(key)
+    for w in db.q("SELECT uid, start, end FROM workouts WHERE start >= ? AND start < ? AND strain IS NULL", (s, e)):
+        try:
+            st = await engine("strain", {"dataDir": str(SAMPLES_DIR), "from": w["start"], "to": w["end"], "profile": physio(),
+                                         "restingHR": rhr or 60})
+        except Exception:
+            continue
+        if st.get("coveredSeconds", 0) > 120:
+            db.ex("UPDATE workouts SET strain=?, avg_hr=?, max_hr=?, zones=?, kcal=COALESCE(kcal, ?) WHERE uid=?",
+                  (st["strain"], st.get("avgHR"), st.get("maxHR"), json.dumps(st["zoneSeconds"]), st["kcal"], w["uid"]))
 
 
 def upsert_activities(rep: dict) -> None:
