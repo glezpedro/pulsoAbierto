@@ -132,9 +132,11 @@ public enum DayAnalyzer {
     ///   - now: clamp for "today" (strain so far).
     /// - ignoredNaps: periods the user marked as «not a nap» (lying in bed awake): a nap detected mostly
     ///   inside one of them is dropped and its time counts as awake.
+    /// - workouts: recorded, marked or imported sessions; their minutes are physical load, never stress
+    ///   (golf: standing still before a shot with the heart rate up from walking looked like stress).
     public static func analyze(samples: [StrapSample], dayKey: String, dayStart: Int, dayEnd: Int,
                                profile: PhysioProfile, history: [DayMetrics], now: Int = Int(Date().timeIntervalSince1970),
-                               ignoredNaps: [[Int]] = []) -> DayReport {
+                               ignoredNaps: [[Int]] = [], workouts: [[Int]] = []) -> DayReport {
         var m = DayMetrics(dayKey: dayKey, dayStart: dayStart)
         var report = DayReport(metrics: m)
         let windowStart = dayStart - 8 * 3600
@@ -233,8 +235,13 @@ public enum DayAnalyzer {
         }
 
         // ---- Stress
-        let stress = StressMonitor.compute(awakeEpochs, restingHR: rhr, hrMax: profile.hrMax,
+        var stress = StressMonitor.compute(awakeEpochs, restingHR: rhr, hrMax: profile.hrMax,
                                            baselineLnRMSSD: baseline.lnHRVMean)
+        if !workouts.isEmpty {
+            for i in stress.indices where workouts.contains(where: { $0.count == 2 && stress[i].ts >= $0[0] && stress[i].ts < $0[1] }) {
+                stress[i].active = true
+            }
+        }
         let calm = stress.filter { !$0.active }
         m.avgStress = Stats.mean(calm.map(\.level))
         m.highStressMin = Double(calm.filter { $0.level >= 2 }.count)

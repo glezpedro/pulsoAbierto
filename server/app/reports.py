@@ -247,9 +247,10 @@ JOURNAL_HABITS = [
     ("party", "Salir / trasnochar", "Descanso", "sleep", "si", "", False),
     ("sunlight", "Luz solar por la mañana", "Descanso", "sun", "si", "", True),
     ("magnesium", "Suplemento para dormir", "Descanso", "drop", "si", "", True),
-    ("alcohol", "Alcohol", "Comida y bebida", "drop", "num", "copas", False),
+    ("alcohol", "Copas", "Comida y bebida", "drop", "num", "copas", False),
+    ("beer", "Cañas / cervezas", "Comida y bebida", "drop", "num", "cañas", False),
     ("caffeine", "Cafés", "Comida y bebida", "flame", "num", "tazas", None),
-    ("late_caffeine", "Cafeína después de las 14:00", "Comida y bebida", "flame", "si", "", False),
+    ("late_caffeine", "Cafeína después de las 17:00", "Comida y bebida", "flame", "si", "", False),
     ("late_meal", "Cena copiosa o tarde", "Comida y bebida", "flame", "si", "", False),
     ("junk", "Comida basura", "Comida y bebida", "flame", "si", "", False),
     ("water", "Agua", "Comida y bebida", "drop", "num", "litros", True),
@@ -268,8 +269,11 @@ JOURNAL_HABITS = [
     ("travel", "Viaje", "Salud", "plane", "si", "", None),
     ("medication", "Medicación", "Salud", "drop", "si", "", None),
 ]
-JOURNAL_DEFAULT_ACTIVE = ["alcohol", "caffeine", "late_meal", "screens", "party", "hard_training", "rest_day",
+JOURNAL_DEFAULT_ACTIVE = ["alcohol", "beer", "caffeine", "late_meal", "screens", "party", "hard_training", "rest_day",
                           "creatine", "stretching", "work_stress", "water", "sick"]
+
+
+NEW_HABITS = [("beer", "alcohol")]       # (new habit, shown after)
 
 
 def journal_config() -> dict:
@@ -279,6 +283,15 @@ def journal_config() -> dict:
     custom = [c for c in (cfg.get("custom") or []) if c.get("key") and c.get("label")]
     keys = {h[0] for h in JOURNAL_HABITS} | {c["key"] for c in custom}
     active = [k for k in (cfg.get("active") or JOURNAL_DEFAULT_ACTIVE) if k in keys]
+    # habits added after the user chose theirs: switched on once, next to their sibling (they can turn them off)
+    for new, after in NEW_HABITS:
+        flag = f"journal_added:{new}"
+        if cfg.get("active") and new not in active and not db.kv_get(flag):
+            active.insert(active.index(after) + 1 if after in active else len(active), new)
+            s = settings()
+            s["journalHabits"] = {**cfg, "active": active}
+            db.kv_set("settings", s)
+            db.kv_set(flag, 1)
     return {"active": active, "custom": custom}
 
 

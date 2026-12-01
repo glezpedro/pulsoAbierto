@@ -41,6 +41,7 @@ struct AnalyzeReq: Decodable {
     let profile: PhysioProfile
     let history: [DayMetrics]
     let ignoredNaps: [[Int]]?
+    let workouts: [[Int]]?
 }
 
 struct PlanReq: Decodable {
@@ -151,7 +152,7 @@ case "analyze":
     let dir = URL(fileURLWithPath: r.dataDir)
     let samples = SampleFiles.read(dir: dir, from: r.dayStart - 8 * 3600, to: r.dayEnd)
     let report = DayAnalyzer.analyze(samples: samples, dayKey: r.dayKey, dayStart: r.dayStart, dayEnd: r.dayEnd,
-                                     profile: r.profile, history: r.history, now: r.now, ignoredNaps: r.ignoredNaps ?? [])
+                                     profile: r.profile, history: r.history, now: r.now, ignoredNaps: r.ignoredNaps ?? [], workouts: r.workouts ?? [])
     out(["samples": AnyEncodable(samples.count), "report": AnyEncodable(report)])
 
 case "plan":

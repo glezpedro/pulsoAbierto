@@ -27,7 +27,7 @@ SPORTS = {
     "bicicleta eléctrica": "Ciclismo", "natación": "Natación", "swim": "Natación", "caminata": "Caminata", "walk": "Caminata",
     "senderismo": "Caminata", "hike": "Caminata", "entrenamiento con pesas": "Fuerza", "weight training": "Fuerza",
     "entrenamiento": "Entrenamiento", "workout": "Entrenamiento", "hiit": "HIIT", "crossfit": "HIIT", "remo": "Remo", "rowing": "Remo",
-    "yoga": "Yoga", "elíptica": "Elíptica", "elliptical": "Elíptica",
+    "yoga": "Yoga", "elíptica": "Elíptica", "elliptical": "Elíptica", "golf": "Golf",
 }
 MONTHS = {"ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6, "jul": 7, "ago": 8, "sept": 9, "sep": 9, "oct": 10, "nov": 11, "dic": 12,
           "jan": 1, "apr": 4, "aug": 8, "dec": 12}

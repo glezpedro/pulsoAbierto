@@ -12,6 +12,10 @@
   poco a poco entre el 20 % y el 60 % de la reserva cardiaca en lugar de aplicarse entera.
 - **Quitar una siesta**: en la siesta, «No era una siesta (solo estaba tumbado)». Deja de contar como siesta y de
   restar a la necesidad de sueño, ese rato cuenta como despierto en reposo, y se puede deshacer («Era una siesta»).
+- **Diario**: contador de **cañas / cervezas** aparte de las copas; «cafeína después de las 17:00» (antes 14:00).
+- **Golf** como deporte (sesión en directo, marcar entreno, importación de Strava) y los minutos de cualquier entreno
+  grabado, marcado o importado ya no cuentan como estrés (en el golf, quieto antes de golpear con el pulso alto de
+  caminar parecía estrés).
 - **Sincronización**: la pantalla se redibuja como mucho cada 400 ms durante la descarga (antes varias veces por
   bloque, en el mismo hilo que recibe el Bluetooth) y Pulsera muestra en qué se va el tiempo de cada bloque.
 

@@ -13,7 +13,8 @@ import { RouteMap, distM, LineChart, FitnessChart } from '../charts.js';
 
 export const SPORTS = [
   { id: 'Carrera', icon: 'run', gps: true }, { id: 'Fuerza', icon: 'dumbbell', gps: false }, { id: 'Ciclismo', icon: 'bike', gps: true },
-  { id: 'Caminata', icon: 'walk', gps: true }, { id: 'HIIT', icon: 'bolt', gps: false }, { id: 'Otro', icon: 'live', gps: false },
+  { id: 'Caminata', icon: 'walk', gps: true }, { id: 'Golf', icon: 'golf', gps: true }, { id: 'HIIT', icon: 'bolt', gps: false },
+  { id: 'Otro', icon: 'live', gps: false },
 ];
 
 export function EntrenoView() {
@@ -239,7 +240,7 @@ export function SessionView() {
 }
 
 // =================================================================== calendar + fitness
-const SPORT_COLOR = { Fuerza: 'var(--strain)', Carrera: 'var(--heart)', Ciclismo: 'var(--resp)', Caminata: 'var(--green)', HIIT: 'var(--orange)' };
+const SPORT_COLOR = { Fuerza: 'var(--strain)', Carrera: 'var(--heart)', Ciclismo: 'var(--resp)', Caminata: 'var(--green)', Golf: 'var(--green)', HIIT: 'var(--orange)' };
 const monthAdd = (m, d) => { const [y, mo] = m.split('-').map(Number); const x = new Date(y, mo - 1 + d, 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`; };
 
 function Calendario({ onOpen }) {

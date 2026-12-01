@@ -165,6 +165,19 @@ final class AnalyticsTests: XCTestCase {
         XCTAssertGreaterThan(rep.metrics.napMin ?? 0, 30)
     }
 
+    func testWorkoutMinutesAreNeverStress() {
+        var gen = SyntheticGenerator(seed: 5)
+        let ds = day0
+        let samples = makeDay(&gen, dayStart: ds, rhr: 52, rmssd: 70, workout: false)
+        let all = DayAnalyzer.analyze(samples: samples, dayKey: "d", dayStart: ds, dayEnd: ds + 86400, profile: PhysioProfile(), history: [], now: ds + 86400)
+        let rep = DayAnalyzer.analyze(samples: samples, dayKey: "d", dayStart: ds, dayEnd: ds + 86400, profile: PhysioProfile(), history: [],
+                                      now: ds + 86400, workouts: [[ds + 8 * 3600, ds + 22 * 3600]])
+        let inside = rep.stress.filter { $0.ts >= ds + 8 * 3600 && $0.ts < ds + 22 * 3600 }
+        XCTAssertFalse(inside.isEmpty)
+        XCTAssertTrue(inside.allSatisfy(\.active))
+        XCTAssertLessThanOrEqual(rep.metrics.highStressMin ?? 0, all.metrics.highStressMin ?? 0)
+    }
+
     func testDismissedNapIsDropped() {
         var gen = SyntheticGenerator(seed: 12)
         let ds = day0

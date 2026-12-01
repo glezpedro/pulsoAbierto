@@ -55,9 +55,29 @@ class Journal(unittest.TestCase):
         imp = {x["key"]: x for x in self.c.get("/api/journal/impact", headers=H).json()}
         self.assertAlmostEqual(imp["alcohol"]["delta"], -30)
         self.assertEqual(imp["alcohol"]["n"], 4)
-        self.assertEqual(imp["alcohol"]["label"], "Alcohol")
+        self.assertEqual(imp["alcohol"]["label"], "Copas")
         # habits not recorded on a day don't count as «no»
         self.assertNotIn("creatine", imp)
+
+
+
+class NewHabits(unittest.TestCase):
+    def test_beer_is_switched_on_once_next_to_drinks(self):
+        from app import db, reports
+        from app.core import settings
+        s = settings()
+        s["journalHabits"] = {"active": ["screens", "alcohol", "caffeine"], "custom": []}
+        db.kv_set("settings", s)
+        db.ex("DELETE FROM kv WHERE key='journal_added:beer'")
+        self.assertEqual(reports.journal_config()["active"], ["screens", "alcohol", "beer", "caffeine"])
+        labels = {h["key"]: h["label"] for h in reports.journal_catalog()}
+        self.assertEqual(labels["beer"], "Cañas / cervezas")
+        self.assertEqual(labels["late_caffeine"], "Cafeína después de las 17:00")
+        # turned off by the user afterwards: it stays off
+        s = settings()
+        s["journalHabits"] = {"active": ["screens", "alcohol", "caffeine"], "custom": []}
+        db.kv_set("settings", s)
+        self.assertNotIn("beer", reports.journal_config()["active"])
 
 
 if __name__ == "__main__":

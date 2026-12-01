@@ -62,7 +62,9 @@ async def analyze_day(key: str) -> dict | None:
         return None
     res = await engine("analyze", {"dataDir": str(SAMPLES_DIR), "dayKey": key, "dayStart": s, "dayEnd": e,
                                    "now": now(), "profile": physio(), "history": history_before(key),
-                                   "ignoredNaps": ignored_naps(s - 8 * 3600, e)})
+                                   "ignoredNaps": ignored_naps(s - 8 * 3600, e),
+                                   "workouts": [[w["start"], w["end"]] for w in db.q(
+                                       "SELECT start, end FROM workouts WHERE end > ? AND start < ? AND source != 'strap'", (s, e))]})
     n = res.get("samples", 0)
     rep = res["report"]
     if n < 600:

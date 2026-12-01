@@ -148,7 +148,7 @@ export function HistoryTab({ onOpen, onMark }) {
   </div>`;
 }
 
-const SPORT_ICON = { Carrera: 'run', Ciclismo: 'bike', Caminata: 'walk', Fuerza: 'dumbbell', HIIT: 'bolt', 'Natación': 'drop', Remo: 'wave', Yoga: 'leaf' };
+const SPORT_ICON = { Carrera: 'run', Ciclismo: 'bike', Caminata: 'walk', Golf: 'golf', Fuerza: 'dumbbell', HIIT: 'bolt', 'Natación': 'drop', Remo: 'wave', Yoga: 'leaf' };
 
 // Phone-friendly history: one row per session, grouped by month, loaded in pages (years of Strong/Strava)
 function WorkoutList({ list, onOpen }) {
@@ -256,7 +256,7 @@ export function ProgressTab() {
 // ------------------------------------------------------------ mark a session afterwards
 // The strap no longer creates sessions on its own: you say when you trained and Pulso takes the heart
 // rate of that time from the strap (effort, zones, calories).
-const MARK_SPORTS = [['Carrera', 'run'], ['Fuerza', 'dumbbell'], ['Ciclismo', 'bike'], ['Caminata', 'walk'], ['HIIT', 'bolt'], ['Natación', 'drop'], ['Otro', 'live']];
+const MARK_SPORTS = [['Carrera', 'run'], ['Fuerza', 'dumbbell'], ['Ciclismo', 'bike'], ['Caminata', 'walk'], ['Golf', 'golf'], ['HIIT', 'bolt'], ['Natación', 'drop'], ['Otro', 'live']];
 const pad = (x) => String(x).padStart(2, '0');
 const hmIn = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 

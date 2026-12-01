@@ -501,6 +501,7 @@ async def add_workout(p: dict = Body(...)):
            json.dumps(p.get("zones") or []), json.dumps(route) if route else None, now()))
     if p.get("strain") is None:
         await recompute(uid)
+    analysis.mark_keys([day_key(int(p["start"]))])      # its minutes stop counting as stress that day
     return workout_dict(db.one("SELECT * FROM workouts WHERE uid=?", (uid,)))
 
 
@@ -524,7 +525,10 @@ async def edit_workout(uid: str, p: dict = Body(...)):
 
 @app.delete("/api/workouts/{uid}")
 async def del_workout(uid: str):
+    w = db.one("SELECT start FROM workouts WHERE uid=?", (uid,))
     db.ex("DELETE FROM workouts WHERE uid=?", (uid,))
+    if w:
+        analysis.mark_keys([day_key(w["start"])])
     return {"ok": True}
 
 
