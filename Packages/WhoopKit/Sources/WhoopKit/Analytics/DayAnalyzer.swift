@@ -130,8 +130,11 @@ public enum DayAnalyzer {
     ///   - dayStart/dayEnd: local-midnight boundaries of the day (unix s).
     ///   - history: metrics of previous days, most recent first (≥ 30 recommended).
     ///   - now: clamp for "today" (strain so far).
+    /// - ignoredNaps: periods the user marked as «not a nap» (lying in bed awake): a nap detected mostly
+    ///   inside one of them is dropped and its time counts as awake.
     public static func analyze(samples: [StrapSample], dayKey: String, dayStart: Int, dayEnd: Int,
-                               profile: PhysioProfile, history: [DayMetrics], now: Int = Int(Date().timeIntervalSince1970)) -> DayReport {
+                               profile: PhysioProfile, history: [DayMetrics], now: Int = Int(Date().timeIntervalSince1970),
+                               ignoredNaps: [[Int]] = []) -> DayReport {
         var m = DayMetrics(dayKey: dayKey, dayStart: dayStart)
         var report = DayReport(metrics: m)
         let windowStart = dayStart - 8 * 3600
@@ -145,7 +148,14 @@ public enum DayAnalyzer {
                                      resp: past.compactMap(\.resp), temp: past.compactMap(\.skinTemp))
 
         // ---- Sleep (attributed to the day you wake up)
-        let sessions = SleepAnalyzer.detect(epochs)
+        let detected = SleepAnalyzer.detect(epochs)
+        let mainCandidate = detected.filter { !$0.isNap && $0.end >= dayStart && $0.end <= dayStart + 16 * 3600 }
+            .max { $0.minutesAsleep < $1.minutesAsleep }
+        let sessions = detected.filter { s in
+            guard s != mainCandidate else { return true }
+            let len = max(1, s.end - s.start)
+            return !ignoredNaps.contains { r in r.count == 2 && Double(max(0, min(s.end, r[1]) - max(s.start, r[0]))) / Double(len) >= 0.5 }
+        }
         let main = sessions.filter { !$0.isNap && $0.end >= dayStart && $0.end <= dayStart + 16 * 3600 }
             .max { $0.minutesAsleep < $1.minutesAsleep }
         // Naps: short sleeps that start after the main sleep and end the same day. A night that begins

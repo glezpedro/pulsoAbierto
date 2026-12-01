@@ -165,6 +165,26 @@ final class AnalyticsTests: XCTestCase {
         XCTAssertGreaterThan(rep.metrics.napMin ?? 0, 30)
     }
 
+    func testDismissedNapIsDropped() {
+        var gen = SyntheticGenerator(seed: 12)
+        let ds = day0
+        let night = SyntheticGenerator.DayPlan(bedtime: ds - 2 * 3600, wake: ds + 7 * 3600, restingHR: 52, rmssd: 70, workout: nil)
+        let nap = SyntheticGenerator.DayPlan(bedtime: ds + 20 * 3600, wake: ds + 21 * 3600, restingHR: 52, rmssd: 70, workout: nil)
+        let samples = gen.samples(from: ds - 6 * 3600, to: ds + 15 * 3600, plan: night)
+            + gen.samples(from: ds + 15 * 3600, to: ds + 23 * 3600, plan: nap)
+        let found = DayAnalyzer.analyze(samples: samples, dayKey: "d", dayStart: ds, dayEnd: ds + 86400,
+                                        profile: PhysioProfile(), history: [], now: ds + 23 * 3600)
+        XCTAssertEqual(found.naps.count, 1)
+        let n = found.naps[0]
+        let rep = DayAnalyzer.analyze(samples: samples, dayKey: "d", dayStart: ds, dayEnd: ds + 86400,
+                                      profile: PhysioProfile(), history: [], now: ds + 23 * 3600,
+                                      ignoredNaps: [[n.start + 120, n.end - 60]])
+        XCTAssertTrue(rep.naps.isEmpty)
+        XCTAssertEqual(rep.metrics.napMin ?? 0, 0)
+        XCTAssertNotNil(rep.sleep, "the night is never dropped")
+        XCTAssertEqual(rep.sleep?.start, found.sleep?.start)
+    }
+
     /// Builds minute epochs from blocks of (minutes, hr, motion).
     func epochs(from t0: Int, _ blocks: [(Int, Double, Double)]) -> [MinuteEpoch] {
         var out: [MinuteEpoch] = []

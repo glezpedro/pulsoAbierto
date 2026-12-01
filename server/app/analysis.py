@@ -47,13 +47,22 @@ def mark_keys(keys: list[str]) -> None:
     _event.set()
 
 
+def ignored_naps(frm: int | None = None, to: int | None = None) -> list[list[int]]:
+    """Periods the user marked as «no era una siesta» (lying in bed awake), optionally within a window."""
+    out = [[int(x["start"]), int(x["end"])] for x in (db.kv_get("ignored_naps", []) or [])]
+    if frm is not None and to is not None:
+        out = [r for r in out if r[1] > frm and r[0] < to]
+    return out
+
+
 async def analyze_day(key: str) -> dict | None:
     s, e = day_bounds(key)
     if not has_samples_for(key):
         db.ex("UPDATE days SET dirty=0 WHERE day_key=?", (key,))
         return None
     res = await engine("analyze", {"dataDir": str(SAMPLES_DIR), "dayKey": key, "dayStart": s, "dayEnd": e,
-                                   "now": now(), "profile": physio(), "history": history_before(key)})
+                                   "now": now(), "profile": physio(), "history": history_before(key),
+                                   "ignoredNaps": ignored_naps(s - 8 * 3600, e)})
     n = res.get("samples", 0)
     rep = res["report"]
     if n < 600:

@@ -10,6 +10,8 @@
   (menos de 14).
 - **Calorías** más realistas en actividad suave y larga (caminar, trabajo de pie): la fórmula de ejercicio entra
   poco a poco entre el 20 % y el 60 % de la reserva cardiaca en lugar de aplicarse entera.
+- **Quitar una siesta**: en la siesta, «No era una siesta (solo estaba tumbado)». Deja de contar como siesta y de
+  restar a la necesidad de sueño, ese rato cuenta como despierto en reposo, y se puede deshacer («Era una siesta»).
 - **Sincronización**: la pantalla se redibuja como mucho cada 400 ms durante la descarga (antes varias veces por
   bloque, en el mismo hilo que recibe el Bluetooth) y Pulsera muestra en qué se va el tiempo de cada bloque.
 

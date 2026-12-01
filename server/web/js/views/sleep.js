@@ -73,6 +73,9 @@ function BigHeader({ label, value, sub, color = 'var(--sleep)', right }) {
 function SleepDay({ date, status, mobile }) {
   const day = useApi(`/day/${date}`, [date]);
   const ins = useApi(`/sleep/insights?to=${date}&days=30`, [date]);
+  const dismissed = useApi('/naps/dismissed');
+  const dismissedToday = (dismissed.data || []).filter((x) => x.day === date);
+  const afterNapChange = () => { setWhich(null); try { sessionStorage.removeItem('pulso.sleepSession'); } catch { /* ignore */ } day.reload(); dismissed.reload(); store.bump(); };
   const [sel, setSel] = useState(null);
   const [which, setWhich] = useState(null);
   const rep = day.data?.report;
@@ -94,6 +97,7 @@ function SleepDay({ date, status, mobile }) {
       <${Card} span="12"><${Empty} icon="☾" title="No hay sueño registrado este día">Duerme con la pulsera puesta y sincroniza por la mañana desde Bluefy. ${isToday(date) ? 'Si ya te has levantado, pulsa «Sincronizar».' : ''}<//><//>
       ${isToday(date) && html`<${Card} span="12" title="Esta noche" icon=${html`<${Icon} n="sleep" />`}><${Tonight} rep=${rep} status=${status} /><//>`}
       ${ins.data && html`<${Highlights} items=${ins.data.highlights} />`}
+      ${dismissedToday.length > 0 && html`<${DismissedNaps} list=${dismissedToday} onChange=${afterNapChange} />`}
     </div>`;
   }
   const cur = sessions[Math.min(wanted, sessions.length - 1)];
@@ -116,7 +120,7 @@ function SleepDay({ date, status, mobile }) {
       <${Hypnogram} start=${s.start} segs=${segs} height=${mobile ? 170 : 210} onSelect=${setSel} />
       <${StageRows} s=${s} m=${m} avg=${isNap ? null : ins.data?.current} />
     </section>
-    ${isNap ? html`<${Card} span="4" title="La siesta" icon=${html`<${Icon} n="sun" />`} color="var(--activity)"><${NapCard} s=${s} rep=${rep} /><//>`
+    ${isNap ? html`<${Card} span="4" title="La siesta" icon=${html`<${Icon} n="sun" />`} color="var(--activity)"><${NapCard} s=${s} rep=${rep} onDismissed=${afterNapChange} /><//>`
       : html`<${Card} span="4" title="Puntuación de sueño" icon=${html`<${Icon} n="star" />`} color="var(--sleep)"><${ScoreCard} rep=${rep} m=${m} /><//>`}
     <${Card} span="12" title=${`${isNap ? 'La siesta' : 'La noche'} en detalle`} icon=${html`<${Icon} n="wave" />`} color="var(--heart)"><${NightLanes} s=${s} mobile=${mobile} isNap=${isNap} /><//>
     ${!isNap && html`<${Card} span="6" title="Constantes vitales nocturnas" icon=${html`<${Icon} n="heart" />`} color="var(--heart)">${ins.data ? html`<${Vitals} v=${ins.data.vitals} />` : html`<${Spinner} />`}<//>`}
@@ -125,13 +129,32 @@ function SleepDay({ date, status, mobile }) {
     ${!isNap && ins.data && html`<${Card} span="7" title="Cuándo duermes mejor" icon=${html`<${Icon} n="bed" />`} color="var(--sleep)"><${BestTimes} ins=${ins.data} /><//>`}
     ${!isNap && ins.data && html`<${Card} span="5" title="Horario y regularidad" icon=${html`<${Icon} n="calendar" />`} color="var(--mind)"><${Schedule} ins=${ins.data} /><//>`}
     ${isToday(date) && html`<${Card} span="12" title="Esta noche" icon=${html`<${Icon} n="sleep" />`}><${Tonight} rep=${rep} status=${status} /><//>`}
+    ${dismissedToday.length > 0 && html`<${DismissedNaps} list=${dismissedToday} onChange=${afterNapChange} />`}
     ${mobile && html`<div class="span-12"><${SendToHealth} date=${date} /></div>`}
     <${About} />
   </div>`;
 }
 
+/** Naps the user said were not naps (lying in bed awake), with a way back. */
+function DismissedNaps({ list, onChange }) {
+  const restore = async (x) => {
+    try { await api('/naps/restore', { method: 'POST', json: { start: x.start } }); toast('Siesta recuperada'); onChange(); } catch (e) { toast(e.message); }
+  };
+  return html`<${Card} span="12" title="Siestas descartadas" icon=${html`<${Icon} n="sun" />`}>
+    ${list.map((x) => html`<div class="row between small"><span>${hhmm(x.start)}–${hhmm(x.end)} · <span class="muted">estabas tumbado, no dormido</span></span>
+      <button class="btn small" onClick=${() => restore(x)}>Era una siesta</button></div>`)}
+    <div class="tiny faint">No cuentan como siesta ni restan a tu necesidad de sueño, y ese rato cuenta como despierto en reposo.</div><//>`;
+}
+
 /** What a nap did: duration, stages, physiology and how much it lowers tonight's sleep need. */
-function NapCard({ s, rep }) {
+function NapCard({ s, rep, onDismissed }) {
+  const [busy, setBusy] = useState(false);
+  const dismiss = async () => {
+    if (!confirm(`¿Quitar la siesta de ${hhmm(s.start)} a ${hhmm(s.end)}? Úsalo si solo estabas tumbado sin dormir. Se puede deshacer.`)) return;
+    setBusy(true);
+    try { await api('/naps/dismiss', { method: 'POST', json: { start: s.start, end: s.end } }); toast('Siesta quitada'); onDismissed?.(); } catch (e) { toast(e.message); }
+    setBusy(false);
+  };
   const st = s.stages, asleep = st.filter((x) => x).length;
   const deep = st.filter((x) => x === 2).length, rem = st.filter((x) => x === 3).length;
   const credit = rep?.nextNightNeed?.napCreditMin;
@@ -146,6 +169,7 @@ function NapCard({ s, rep }) {
     ${s.hrvRMSSD != null && html`<${Stat} k="VFC" v=${`${n(s.hrvRMSSD)} ms`} />`}
     ${credit != null && credit > 0 && html`<${Stat} k="Resta a tu necesidad de esta noche" v=${hm(credit)} />`}
     <div class="tiny muted" style="margin-top:6px">${kind}</div>
+    <button class="btn small" style="margin-top:10px;align-self:flex-start" disabled=${busy} onClick=${dismiss}>${busy ? html`<span class="spinner"></span>` : null}No era una siesta (solo estaba tumbado)</button>
   </div>`;
 }
 

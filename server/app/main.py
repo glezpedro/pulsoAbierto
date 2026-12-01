@@ -286,6 +286,52 @@ async def analyze(p: dict = Body(default={})):
     return {"queued": len(keys)}
 
 
+@app.post("/api/naps/dismiss")
+async def dismiss_nap(p: dict = Body(...)):
+    """«No era una siesta»: the detected nap between start and end was just lying in bed. It is dropped
+    from that day (nap time, sleep need of the next night) and its time counts as awake."""
+    try:
+        start, end = int(p["start"]), int(p["end"])
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(400, "Falta el inicio o el final de la siesta.")
+    if end <= start or end - start > 6 * 3600:
+        raise HTTPException(400, "Periodo de siesta no válido.")
+    lst = [x for x in (db.kv_get("ignored_naps", []) or []) if not (x["start"] < end and x["end"] > start)]
+    lst.append({"start": start, "end": end, "at": now()})
+    db.kv_set("ignored_naps", sorted(lst, key=lambda x: x["start"])[-500:])
+    return await _reanalyze_nap_days(start)
+
+
+@app.post("/api/naps/restore")
+async def restore_nap(p: dict = Body(...)):
+    """Undo «No era una siesta»."""
+    start = int(p.get("start") or 0)
+    lst = db.kv_get("ignored_naps", []) or []
+    keep = [x for x in lst if not (x["start"] <= start < x["end"] or abs(x["start"] - start) < 300)]
+    if len(keep) == len(lst):
+        raise HTTPException(404, "No había ninguna siesta descartada a esa hora.")
+    db.kv_set("ignored_naps", keep)
+    return await _reanalyze_nap_days(start)
+
+
+@app.get("/api/naps/dismissed")
+async def dismissed_naps():
+    return [{"start": x["start"], "end": x["end"], "at": x.get("at"), "day": day_key(x["start"])} for x in (db.kv_get("ignored_naps", []) or [])]
+
+
+async def _reanalyze_nap_days(ts: int) -> dict:
+    """The nap's day changes right away (nap minutes), and the next one too (tonight's sleep need)."""
+    key = day_key(ts)
+    try:
+        await analysis.analyze_day(key)
+    except EngineError as ex:
+        raise HTTPException(500, f"No se pudo recalcular el día: {ex}")
+    nxt = add_days(key, 1)
+    if nxt <= today_key():
+        analysis.mark_keys([nxt])
+    return {"ok": True, "day": key, "dismissed": len(db.kv_get("ignored_naps", []) or [])}
+
+
 @app.get("/api/sleep/nights")
 async def sleep_nights(frm: str | None = None, to: str | None = None, days: int = 7):
     from . import sleepinsights
