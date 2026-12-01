@@ -107,11 +107,14 @@ public enum Strain {
 }
 
 public enum Calories {
-    /// Energy expenditure (kcal/s). Above ~30 % HRR uses Keytel et al. (2005) HR equations;
-    /// below, resting metabolism with a light NEAT factor.
+    /// Energy expenditure (kcal/s). Keytel et al. (2005) HR equations were fitted on exercise and
+    /// overestimate light, long activity (walking around, standing work: a day of that came out at
+    /// 5,400 kcal), so they fade in from 20 % to 60 % HRR over resting metabolism with a light NEAT
+    /// factor; running and hard training (≥ 60 % HRR) use them in full.
     public static func perSecond(hr: Double, hrr: Double, profile: PhysioProfile) -> Double {
         let rest = profile.bmr / 86400 * 1.15
-        guard hrr >= 0.3 else { return rest }
+        guard hrr > 0.2 else { return rest }
+        let ramp = Stats.clamp((hrr - 0.2) / 0.4, 0, 1)
         let w = profile.weightKg, a = Double(profile.age)
         let kcalMin: Double
         if profile.sex == .male {
@@ -119,7 +122,7 @@ public enum Calories {
         } else {
             kcalMin = (-20.4022 + 0.4472 * hr - 0.1263 * w + 0.074 * a) / 4.184
         }
-        return max(rest, kcalMin / 60)
+        return rest + max(0, kcalMin / 60 - rest) * ramp
     }
 }
 

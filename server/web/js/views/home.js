@@ -62,8 +62,8 @@ export function HomeView() {
         <a class="ring-col" href="#/m/recovery">
           <${IconRing} value=${rec ? rec.score / 100 : null} color=${rec && !calibrating ? recColor(rec.score) : C.green} icon="heart" calibrating=${calibrating} />
           <span class="rc-label">RECUPERACIÓN</span>
-          ${calibrating ? html`<b class="rc-value small">Calibrando</b><span class="rc-sub">${Math.min(nights, 4)} de 4 noches</span>`
-            : html`<b class="rc-value" style=${{ color: recColor(rec?.score) }}>${rec ? `${n(rec.score)}%` : '–'}</b><span class="rc-sub">${rec ? (rec.score >= 67 ? 'Lista para rendir' : rec.score >= 34 ? 'Mantén la carga' : 'Prioriza descansar') : 'sin noche'}</span>`}
+          ${calibrating ? html`<b class="rc-value small">${rec ? `≈ ${n(rec.score)}%` : 'Calibrando'}</b><span class="rc-sub">${rec ? 'estimación · ' : ''}${Math.min(rec?.baselineDays ?? nights, 4)} de 4 noches</span>`
+            : html`<b class="rc-value" style=${{ color: recColor(rec?.score) }}>${rec ? `${n(rec.score)}%` : '–'}</b><span class="rc-sub">${rec ? (rec.provisional ? `Provisional · ${rec.baselineDays} de 14 noches` : rec.score >= 67 ? 'Lista para rendir' : rec.score >= 34 ? 'Mantén la carga' : 'Prioriza descansar') : 'sin noche'}</span>`}
         </a>
         <a class="ring-col" href="#/m/strain">
           <${IconRing} value=${m.strain != null ? m.strain / 21 : null} color=${C.strain} icon="bolt" />

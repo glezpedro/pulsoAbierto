@@ -69,7 +69,7 @@ function Rings({ m, rep }) {
   const sp = rep.sleepScore?.performance;
   return html`<div class="rings">
     <${Ring} value=${m.recovery} color=${recColor(m.recovery)} label="RECUPERACIÓN" text=${m.recovery != null ? `${Math.round(m.recovery)}%` : '–'}
-      caption=${rep.recovery?.calibrating ? 'calibrando' : null} onClick=${() => (location.hash = '#/recuperacion')} />
+      caption=${rep.recovery?.calibrating ? 'estimación' : rep.recovery?.provisional ? 'provisional' : null} onClick=${() => (location.hash = '#/recuperacion')} />
     <${Ring} value=${m.strain} max=${21} color=${C.strain} label="ESFUERZO" text=${n(m.strain, 1)} caption=${m.kcal ? `${n(m.kcal)} kcal` : null} onClick=${() => (location.hash = '#/carga')} />
     <${Ring} value=${sp} color=${C.sleep} label="SUEÑO" text=${sp != null ? `${Math.round(sp)}%` : '–'} caption=${m.sleptMin ? hmShort(m.sleptMin) : null} onClick=${() => (location.hash = '#/sueno')} />
   </div>

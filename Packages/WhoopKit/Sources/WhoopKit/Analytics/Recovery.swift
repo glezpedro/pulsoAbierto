@@ -30,6 +30,9 @@ public struct RecoveryResult: Codable, Equatable {
     public var zTemp: Double?
     public var sleepTerm: Double?
     public var calibrating: Bool        // fewer than 4 baseline days
+    /// The baseline is still short (< 14 nights): the score is a first approximation.
+    public var provisional: Bool?
+    public var baselineDays: Int?
     public var band: RecoveryBand { RecoveryBand(score) }
 }
 
@@ -56,11 +59,17 @@ public enum Recovery {
                                sleepPerformance: Double?, baseline b: Baseline) -> RecoveryResult? {
         guard hrv != nil || rhr != nil else { return nil }
         let calibrating = b.days < 4
+        let provisional = b.days < 14
+        // With few nights the spread of the baseline is not known yet: a wide minimum spread keeps a
+        // single unusual night from swinging the score to the extremes (it narrows to the normal floors
+        // as nights accumulate).
+        let short = Stats.clamp(1 - Double(b.days - 2) / 12, 0, 1)      // 1 with 2 nights → 0 with 14
+        let hrvFloor = 0.08 + 0.07 * short, rhrFloor = 1.5 + 1.5 * short, respFloor = 0.4 + 0.4 * short
 
         var zH: Double? = nil, zR: Double? = nil, zRe: Double? = nil, zT: Double? = nil
-        if let h = hrv, h > 0, let m = b.lnHRVMean, let sd = b.lnHRVSD { zH = (log(h) - m) / sd }
-        if let r = rhr, let m = b.rhrMean, let sd = b.rhrSD { zR = -(r - m) / sd }
-        if let re = resp, let m = b.respMean, let sd = b.respSD { zRe = -abs(re - m) / sd + 0.8 }
+        if let h = hrv, h > 0, let m = b.lnHRVMean, let sd = b.lnHRVSD { zH = (log(h) - m) / max(sd, hrvFloor) }
+        if let r = rhr, let m = b.rhrMean, let sd = b.rhrSD { zR = -(r - m) / max(sd, rhrFloor) }
+        if let re = resp, let m = b.respMean, let sd = b.respSD { zRe = -abs(re - m) / max(sd, respFloor) + 0.8 }
         if let t = skinTemp, let m = b.tempMean, let sd = b.tempSD { zT = -abs(t - m) / sd + 0.8 }
         let sleepT = sleepPerformance.map { ($0 - 85) / 15 }
 
@@ -71,20 +80,23 @@ public enum Recovery {
         }
         add(zH, 0.55); add(zR, 0.25); add(sleepT, 0.12); add(zRe, 0.04); add(zT, 0.04)
 
+        let personal: Double? = wsum > 0 && b.days >= 2 ? 100 * Stats.logistic(1.5 * comp / wsum + 0.4) : nil
         var score: Double
-        if wsum > 0 && !calibrating {
-            comp /= wsum
-            score = 100 * Stats.logistic(1.5 * comp + 0.4)
+        if let personal, !calibrating {
+            score = personal
         } else {
-            // calibrating: population-based fallback from HRV and RHR alone
+            // calibrating: population-based estimate from HRV and RHR, blended with what the first nights
+            // already say about this person (2 nights → half each), so a clear drop is not hidden behind a
+            // high population value
             var s = 55.0
             if let h = hrv { s += Stats.clamp((log(max(h, 1)) - log(45)) * 35, -30, 30) }
             if let r = rhr { s += Stats.clamp((60 - r) * 1.2, -20, 20) }
             if let p = sleepPerformance { s += (p - 85) * 0.2 }
+            if let personal { let w = Double(b.days) / 4; s = (1 - w) * s + w * personal }
             score = s
         }
         return RecoveryResult(score: Stats.clamp(score, 1, 99), zHRV: zH, zRHR: zR, zResp: zRe, zTemp: zT,
-                              sleepTerm: sleepT, calibrating: calibrating)
+                              sleepTerm: sleepT, calibrating: calibrating, provisional: provisional, baselineDays: b.days)
     }
 }
 

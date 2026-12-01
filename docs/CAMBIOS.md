@@ -1,5 +1,18 @@
 # Historial de cambios
 
+## 1 de diciembre de 2026
+
+- **Batería**: solo se guarda al pulsar «Leer ahora». Los eventos de batería de la pulsera mezclaban el nivel de la
+  batería externa y llenaban el gráfico de saltos (hasta 0 %) y hacían creer que gastaba el doble: con tus lecturas
+  directas sale ~20 %/día y unos 5 días por carga.
+- **Recuperación provisional**: con pocas noches ya tiene en cuenta lo que dicen las primeras (una bajada clara de
+  VFC no queda tapada por un valor de población alto) y se marca como estimación (menos de 4 noches) o provisional
+  (menos de 14).
+- **Calorías** más realistas en actividad suave y larga (caminar, trabajo de pie): la fórmula de ejercicio entra
+  poco a poco entre el 20 % y el 60 % de la reserva cardiaca en lugar de aplicarse entera.
+- **Sincronización**: la pantalla se redibuja como mucho cada 400 ms durante la descarga (antes varias veces por
+  bloque, en el mismo hilo que recibe el Bluetooth) y Pulsera muestra en qué se va el tiempo de cada bloque.
+
 ## 27 de noviembre de 2026
 
 - **Sincronización automática**: al conectar, al volver a Bluefy si la pulsera sigue conectada y cada 10 minutos

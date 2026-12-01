@@ -70,6 +70,36 @@ final class AnalyticsTests: XCTestCase {
         XCTAssertEqual(Strain.strain(fromLoad: Strain.load(fromStrain: 13.3)), 13.3, accuracy: 1e-6)
     }
 
+    func testLightLongActivityCaloriesAreModest() {
+        // 6 h walking around at ~40 % HRR (HR 110 with resting 47 and max 204): about 3–4 kcal/min, not Keytel's ~9
+        let p = PhysioProfile(sex: .male, age: 21, weightKg: 92, heightCm: 186, maxHROverride: 204)
+        let s = (0..<(6 * 3600)).map { StrapSample(ts: $0, bpm: 110, rr: []) }
+        let r = Strain.compute(s, profile: p, restingHR: 47)
+        let perMin = r.kcal / 360
+        XCTAssertGreaterThan(perMin, 2.5)
+        XCTAssertLessThan(perMin, 5.5)
+        // running at 85 % HRR keeps the full exercise equation
+        let run = (0..<3600).map { StrapSample(ts: $0, bpm: UInt8(47 + 0.85 * 157), rr: []) }
+        XCTAssertGreaterThan(Strain.compute(run, profile: p, restingHR: 47).kcal / 60, 13)
+    }
+
+    func testCalibratingRecoveryShowsAClearDrop() {
+        // two good nights, then HRV −28 % and resting HR +4: the population estimate alone said 90
+        let b = Baseline.from(hrv: [110, 116], rhr: [47, 44], resp: [9.8, 9.9], temp: [])
+        let r = Recovery.compute(hrv: 79, rhr: 50, resp: 12.3, skinTemp: nil, sleepPerformance: 100, baseline: b)!
+        XCTAssertTrue(r.calibrating)
+        XCTAssertEqual(r.provisional, true)
+        XCTAssertEqual(r.baselineDays, 2)
+        XCTAssertLessThan(r.score, 70)
+        XCTAssertGreaterThan(r.score, 20)
+        // a normal night with the same short baseline stays high
+        let ok = Recovery.compute(hrv: 113, rhr: 45, resp: 9.9, skinTemp: nil, sleepPerformance: 100, baseline: b)!
+        XCTAssertGreaterThan(ok.score, 75)
+        // two weeks of nights: no longer provisional
+        let full = Baseline.from(hrv: Array(repeating: 100, count: 14), rhr: Array(repeating: 48, count: 14), resp: [], temp: [])
+        XCTAssertEqual(Recovery.compute(hrv: 100, rhr: 48, resp: nil, skinTemp: nil, sleepPerformance: 90, baseline: full)!.provisional, false)
+    }
+
     func testDayAnalyzerEndToEnd() {
         var gen = SyntheticGenerator(seed: 3)
         let p = PhysioProfile()

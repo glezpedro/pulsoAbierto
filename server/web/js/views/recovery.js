@@ -17,9 +17,10 @@ export function RecoveryView() {
   return html`<${Page} title="Recuperación" right=${html`<${DayNav} />`}>
     <div class="grid">
       ${!r && day.data && html`<${Card} span="12"><${Empty} icon="♥" title="Sin recuperación este día">Se calcula con el sueño de la noche anterior.<//><//>`}
-      ${r && html`<${Card} span="4"><div style="max-width:220px;margin:0 auto;width:100%"><${Ring} value=${r.score} color=${recColor(r.score)} label="RECUPERACIÓN" text=${`${Math.round(r.score)}%`} caption=${r.calibrating ? 'calibrando' : null} /></div>
+      ${r && html`<${Card} span="4"><div style="max-width:220px;margin:0 auto;width:100%"><${Ring} value=${r.score} color=${recColor(r.score)} label="RECUPERACIÓN" text=${`${Math.round(r.score)}%`} caption=${r.calibrating ? 'estimación' : r.provisional ? 'provisional' : null} /></div>
         <div class="row" style="justify-content:center"><span class=${`pill ${recBand(r.score)}`}>${r.score >= 67 ? 'Verde · listo para rendir' : r.score >= 34 ? 'Amarillo · mantén' : 'Rojo · prioriza recuperar'}</span></div>
-        ${r.calibrating && html`<div class="small muted" style="text-align:center">Calibrando tu línea base: se personaliza a partir del 4.º día con datos.</div>`}<//>
+        ${r.calibrating ? html`<div class="small muted" style="text-align:center">Calibrando tu línea base (${r.baselineDays ?? 0} de 4 noches): de momento es una estimación con valores de población, corregida con lo que ya dicen tus primeras noches.</div>`
+          : r.provisional ? html`<div class="small muted" style="text-align:center">Provisional: tu línea base tiene ${r.baselineDays} de 14 noches. Aún no se sabe bien cuánto varías de un día a otro, así que fíate más de la VFC y la FC en reposo que del porcentaje.</div>` : null}<//>
       <${Card} span="8" title="Qué la compone" icon=${html`<${Icon} n="report" />`}>
         <${Contrib} label="VFC · 55 %" z=${r.zHRV} v=${`${n(m.hrv)} ms`} />
         <${Contrib} label="FC en reposo · 25 %" z=${r.zRHR} v=${`${n(m.rhr)} lpm`} />
