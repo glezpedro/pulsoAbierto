@@ -61,11 +61,20 @@ class Strap extends EventTarget {
     queue.count().then((n) => this.set({ pending: n })).catch(() => {});
   }
 
-  set(p) { Object.assign(this.s, p); this.dispatchEvent(new Event('change')); }
+  set(p) { Object.assign(this.s, p); this.emit(); }
   log(text, level = 'info') {
     const line = { t: Date.now(), text, level };
-    this.s.log = [...this.s.log.slice(-600), line];
-    this.dispatchEvent(new Event('change'));
+    this.s.log.push(line);
+    if (this.s.log.length > 600) this.s.log = this.s.log.slice(-600); else this.s.log = this.s.log.slice();
+    this.emit();
+  }
+  /** Tells the screens to redraw. During a history download at most every 400 ms: each chunk changed the
+   *  state 5–8 times and every change redrew the page on the phone's main thread, the same thread that
+   *  receives the Bluetooth notifications and sends the acknowledgement the strap waits for. */
+  emit() {
+    if (!this.historyActive) { clearTimeout(this.emitTimer); this.emitTimer = null; this.dispatchEvent(new Event('change')); return; }
+    if (this.emitTimer) return;
+    this.emitTimer = setTimeout(() => { this.emitTimer = null; this.dispatchEvent(new Event('change')); }, 400);
   }
   onHR(fn) { this.hrListeners.add(fn); return () => this.hrListeners.delete(fn); }
 
@@ -216,15 +225,13 @@ class Strap extends EventTarget {
     if (range) this.log(`Rango de datos en la pulsera: ${hex(range.body)}`);
     const b = await this.send(CMD.getBattery);
     const lvl = b ? read.battery(b) : null;
-    if (lvl != null) { this.set({ battery: lvl }); this.postBattery({ battery: lvl, charging: this.s.charging, mv: null, source: 'lectura' }); }
+    if (lvl != null) this.set({ battery: lvl });       // shown, not stored: only «Leer ahora» goes to the history
     await this.readAlarm();
     await this.applyAlarmSchedule().catch(() => {});
     await this.applyBroadcast().catch(() => {});
     this.set({ conn: 'ready' });
     this.postDevice();
-    // Battery readings every 60 s while connected: they feed the time-left / time-to-full estimates.
     clearInterval(this.battTimer);
-    this.battTimer = setInterval(() => { if (this.connected && !this.historyActive) this.refreshBattery().catch(() => {}); }, 60000);
     await sleep(800);
     await this.syncHistory();
   }
@@ -353,6 +360,7 @@ class Strap extends EventTarget {
       if (hr) this.liveTick(hr.bpm, hr.rr);
       return;
     }
+    if (k === 'data') this.notifs = (this.notifs || 0) + 1;
     if (this.s.raw) { this.rawFrames.push(`${Math.floor(Date.now() / 1000)},${k},${hex(bytes)}`); this.s.rawCount = this.rawFrames.length; }
     const asm = this.asm[k];
     const before = asm.crcFail;
@@ -388,11 +396,15 @@ class Strap extends EventTarget {
         if (this.isTail()) break;
         if (m.meta === 1) {
           if (this.chunk?.frames.length > 1) this.log(`Bloque anterior sin final (${this.chunk.frames.length} tramas): no se confirma`, 'warn');
-          this.chunk = { frames: [f], start: m.unix };
+          // timing of each chunk (where the seconds go): strap preparing it after our ack, transfer, saving, ack
+          this.chunk = { frames: [f], start: m.unix, t0: performance.now(), n0: this.notifs || 0,
+            gap: this.lastAckAt ? Math.round(performance.now() - this.lastAckAt) : null };
           if (!this.historyActive) { this.historyActive = true; this.set({ conn: 'syncing' }); }
         } else if (m.meta === 2) {
           const c = this.chunk || { frames: [], start: null, noStart: true };
           c.frames.push(f);
+          c.t1 = performance.now();
+          c.notifs = c.n0 != null ? (this.notifs || 0) - c.n0 : null;
           this.chunk = null;
           this.enqueueCommit(c, m);
         } else if (m.meta === 3) {
@@ -431,7 +443,9 @@ class Strap extends EventTarget {
     // Battery events: while the pack charges the strap they alternate between the strap and the pack, so
     // each one is sent as it came (never mixed with other readings); the server tells them apart.
     // «charging» comes from events 7/8; a battery event only confirms it (the pack's events say «not charging»).
-    if (e.code === 3 && e.battery != null) { if (e.charging) p.charging = true; this.postBattery({ battery: e.battery, charging: e.charging, mv: e.mv || null, raw: e.raw, source: 'evento' }); }
+    // battery events are not stored: the strap mixes in the readings of the charging pack and they made the
+    // history and the estimates jump around; the history only takes «Leer ahora» (GET_BATTERY), which is clean
+    if (e.code === 3 && e.battery != null && e.charging) p.charging = true;
     if (e.code === 7) p.charging = true;
     if (e.code === 8) p.charging = false;
     if (e.code === 9) p.worn = true;
@@ -564,7 +578,11 @@ class Strap extends EventTarget {
     const typesTxt = Object.entries(types).map(([t, n]) => `tipo ${t}×${n}`).join(', ');
     const fixes = this.clockFixes();
     const { samples, note, stats } = decodeChunk(hist, { fixes });
+    const tCommit = performance.now();
+    const timing = { gapMs: c.gap ?? null, xferMs: c.t0 != null && c.t1 != null ? Math.round(c.t1 - c.t0) : null,
+      queueMs: c.t1 != null ? Math.round(tCommit - c.t1) : null, notifs: c.notifs ?? null };
     const meta = {
+      timing,
       at: Math.floor(nowS()), ack: m.ack ? hex(m.ack) : null, trim: m.trim ?? null, chunkStart: c.start, noStart: !!c.noStart,
       types, note, stats, fixes, clock: { ok: this.s.clockOk, before: this.s.clockBefore, drift: this.s.clockDrift },
       firmware: this.s.firmware, serial: this.s.serial,
@@ -574,8 +592,10 @@ class Strap extends EventTarget {
 
     // 1) raw + samples on the phone, before anything else
     let id;
+    const tSave = performance.now();
     try { id = await queue.putRaw(rec); }
     catch (e) { return this.stopHistory(`No se pudo guardar el bloque en el móvil (${e.message}): NO se confirma y sigue en la pulsera.`); }
+    timing.saveMs = Math.round(performance.now() - tSave);
     queue.count().then((n) => this.set({ pending: n })).catch(() => {});
 
     // 2a) a chunk with no sensor data at all, only the strap's own console logs (type 50): it is not
@@ -635,15 +655,36 @@ class Strap extends EventTarget {
     //    acknowledgement made the download ~4× slower (≈ 2 s per 45 s of data). If the server falls more
     //    than UPLOAD_MAX_BEHIND chunks behind (no connection), the download pauses and then stops: what
     //    is not uploaded stays on the phone and is sent the next time.
+    const tWait = performance.now();
     if (!(await this.uploadKeepsUp())) return this.stopHistory(UPLOAD_BEHIND);
+    timing.waitMs = Math.round(performance.now() - tWait);
 
     // 4) acknowledge (the strap may now free this memory)
     if (!m.ack) { this.log('El bloque no trae código de confirmación: guardado, pero la pulsera lo volverá a enviar.', 'warn'); return; }
     if (this.stopping) return;
+    const tAck = performance.now();
+    this.lastAckAt = tAck;
     const r = await this.send(CMD.historyResult, payload.ack(m.ack));
+    timing.ackMs = Math.round(performance.now() - tAck);
+    this.addTiming(timing);
     this.set({ chunks: this.s.chunks + 1, records: this.s.records + samples.length, note: note || this.s.note });
     this.log(`Bloque confirmado: ${samples.length} registros guardados en el móvil · ${note} · respuesta ${r?.result ?? 'ninguna'}`);
     queue.count().then((n) => this.set({ pending: n })).catch(() => {});
+  }
+
+  /** Running totals of where each chunk's time goes, summarised at the end of the download. */
+  addTiming(t) {
+    const a = this.timingAcc || (this.timingAcc = { n: 0, gapMs: 0, gapN: 0, xferMs: 0, queueMs: 0, saveMs: 0, waitMs: 0, ackMs: 0, notifs: 0 });
+    a.n++;
+    if (t.gapMs != null) { a.gapMs += t.gapMs; a.gapN++; }
+    for (const k of ['xferMs', 'queueMs', 'saveMs', 'waitMs', 'ackMs', 'notifs']) a[k] += t[k] || 0;
+  }
+  timingSummary() {
+    const a = this.timingAcc;
+    if (!a || !a.n) return null;
+    const avg = (k, n = a.n) => Math.round(a[k] / Math.max(1, n));
+    return { chunks: a.n, gapMs: avg('gapMs', a.gapN), xferMs: avg('xferMs'), queueMs: avg('queueMs'), saveMs: avg('saveMs'),
+      waitMs: avg('waitMs'), ackMs: avg('ackMs'), notifs: Math.round(a.notifs / a.n) };
   }
 
   /** Background upload of what is saved on the phone (single loop, in order). */
@@ -691,6 +732,15 @@ class Strap extends EventTarget {
     if (complete) { localStorage.setItem('pulso.lastSync', String(now)); p.lastSync = now; }
     this.set(p);
     this.log(`Descarga ${complete ? 'completa' : 'terminada'}: ${this.s.records} registros guardados, ${this.s.received} recibidos, ${this.s.chunks} bloques confirmados en ${Math.round((now - (this.s.syncStarted || now)) / 1000)} s (${this.s.chunks ? n1((now - (this.s.syncStarted || now)) / 1000 / this.s.chunks) : '–'} s por bloque${this.fastSyncUsed ? ', sincronización rápida' : ''})`);
+    const t = this.timingSummary();
+    if (t) {
+      this.set({ lastTiming: t });
+      this.log(`Tiempo medio por bloque (${t.chunks}): la pulsera tarda ${t.gapMs} ms en empezar a enviarlo tras la confirmación, `
+        + `${t.xferMs} ms en llegar (${t.notifs} notificaciones Bluetooth), ${t.queueMs + t.saveMs} ms en guardarlo en el móvil, `
+        + `${t.waitMs} ms esperando al servidor y ${t.ackMs} ms en confirmarlo.`);
+    }
+    this.timingAcc = null;
+    this.lastAckAt = null;
     this.releaseWake();
     this.exitFastSync().catch(() => {});
     this.upload();
@@ -883,10 +933,11 @@ class Strap extends EventTarget {
     fetch('/api/settings', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
       .then(() => this.dispatchEvent(new Event('alarm'))).catch(() => {});
   }
+  /** «Leer ahora»: the only battery reading that is stored (it feeds the chart and the estimates). */
   async refreshBattery() {
     const b = await this.send(CMD.getBattery);
     const v = b ? read.battery(b) : null;
-    if (v != null) { this.set({ battery: v }); this.postBattery({ battery: v, charging: this.s.charging, mv: null, source: 'lectura' }); }
+    if (v != null) { this.set({ battery: v }); this.postBattery({ battery: v, charging: this.s.charging, mv: null, source: 'manual' }); }
     return v;
   }
   async reboot() { await this.send(CMD.reboot, [0]); }

@@ -150,32 +150,31 @@ class BatteryLevels(unittest.TestCase):
         self.assertLess(battery.ocv_level(3650), 8)
         self.assertIsNone(battery.ocv_level(None))
 
-    def test_pack_readings_do_not_mix_with_the_strap(self):
-        # real pattern of 25/11: the pack charges the strap and both batteries report, interleaved
+    def test_strap_battery_events_are_ignored(self):
+        # real pattern of 25/11: while the pack charges the strap, both batteries report through events,
+        # interleaved (strap rising, pack falling). Events no longer count: only «Leer ahora» readings do.
         t = self.now - 1200
         for i in range(30):
-            battery.record(66 + i * 0.3, True, 4100 + i, "evento", ts=t + i * 30)        # strap, charging
-            battery.record(79 - i * 1.6, False, 4180 - i * 12, "evento", ts=t + i * 30 + 10)  # pack, draining
+            battery.record(66 + i * 0.3, True, 4100 + i, "evento", ts=t + i * 30)
+            battery.record(79 - i * 1.6, False, 4180 - i * 12, "evento", ts=t + i * 30 + 10)
+        self.assertEqual(battery.readings(1), [])
+        battery.record(75, True, None, "manual", ts=self.now - 30)
         rs = battery.readings(1)
-        self.assertTrue(all(r["charging"] for r in rs))
-        levels = [r["level"] for r in rs]
-        self.assertTrue(all(b >= a - 0.01 for a, b in zip(levels, levels[1:])), levels)   # no 90 → 15 % jumps
+        self.assertEqual([r["level"] for r in rs], [75])
         e = battery.estimate()
         self.assertTrue(e["charging"])
-        self.assertGreater(e["estimated"], 70)
-        self.assertIsNotNone(e["pack"])
-        self.assertLess(e["pack"]["level"], 40)
+        self.assertEqual(e["level"], 75)
 
     def test_gauge_that_disagrees_with_the_voltage_is_ignored(self):
-        battery.record(35, False, 3830, "evento", ts=self.now - 600)
+        battery.record(35, False, 3830, "manual", ts=self.now - 600)
         rs = battery.readings(1)
         self.assertAlmostEqual(rs[-1]["level"], 48, delta=1.5)
         self.assertEqual(rs[-1]["reported"], 35)
 
     def test_incoherent_voltage_is_dropped(self):
-        battery.record(80, False, 4050, "evento", ts=self.now - 900)
-        battery.record(13, True, 3700, "evento", ts=self.now - 800)   # "plugged in" but the voltage fell 350 mV
-        battery.record(80, True, 4120, "evento", ts=self.now - 700)
+        battery.record(80, False, 4050, "manual", ts=self.now - 900)
+        battery.record(13, True, 3700, "manual", ts=self.now - 800)   # "plugged in" but the voltage fell 350 mV
+        battery.record(80, True, 4120, "manual", ts=self.now - 700)
         rs = battery.readings(1)
         self.assertNotIn(13, [r["reported"] for r in rs])
 

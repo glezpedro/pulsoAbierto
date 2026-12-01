@@ -80,8 +80,10 @@ class BatteryEstimates(unittest.TestCase):
     def test_dedupe_and_api(self):
         c = TestClient(app)
         for _ in range(3):
-            c.post("/api/device", json={"battery": 77.0, "charging": False, "mv": 3990}, headers=H)
+            c.post("/api/device", json={"battery": 77.0, "charging": False, "mv": 3990, "source": "manual"}, headers=H)
         self.assertEqual(db.one("SELECT COUNT(*) n FROM battery")["n"], 1)
+        # a battery event from an old copy of the web is kept but never counts
+        c.post("/api/device", json={"battery": 12.0, "charging": False, "source": "evento"}, headers=H)
         j = c.get("/api/battery", headers=H).json()
         self.assertTrue(j["known"])
         self.assertEqual(j["level"], 77.0)

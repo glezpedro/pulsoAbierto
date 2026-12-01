@@ -20,6 +20,7 @@ export function StrapView() {
         <div class="row"><span class=${`dot ${strap.connected ? 'on' : ''}`}></span><b>${strap.supported ? CONN[s.conn] : 'Navegador sin Bluetooth'}</b></div>
         <${SyncButton} big />
         ${s.conn !== 'syncing' && s.syncStarted && html`<div class="small">Última descarga: <b>${n(s.records)}</b> registros guardados · ${n(s.received)} recibidos · ${s.chunks} bloques confirmados${s.discarded ? ` · ${n(s.discarded)} descartados` : ''}</div>`}
+        ${s.lastTiming && html`<${SyncTiming} t=${s.lastTiming} />`}
         <${Stat} k="En la muñeca" v=${s.worn == null ? '–' : s.worn ? 'Sí' : 'No'} />
         <${Stat} k="Nº de serie" v=${s.serial || dev.serial || '–'} />
         <${Stat} k="Firmware" v=${s.firmware || dev.firmware || '–'} />
@@ -118,7 +119,7 @@ export function BatteryCard({ compact }) {
     setBusy(false);
   };
   if (!e) return html`<${Card} title="Batería" icon=${html`<${Icon} n="battery" />`} span=${compact ? undefined : '12'}><${Spinner} /><//>`;
-  if (!e.known) return html`<${Card} title="Batería" icon=${html`<${Icon} n="battery" />`} span=${compact ? undefined : '12'}><div class="small muted">Sin lecturas todavía. Conecta la pulsera desde Bluefy: cada sincronización guarda el nivel y con unas pocas lecturas se calcula cuánto le queda.</div><//>`;
+  if (!e.known) return html`<${Card} title="Batería" icon=${html`<${Icon} n="battery" />`} span=${compact ? undefined : '12'}><div class="small muted">Sin lecturas todavía. Con la pulsera conectada, pulsa «Leer ahora» de vez en cuando (por ejemplo al sincronizar por la mañana): con unas pocas lecturas se calcula cuánto le queda.</div><//>`;
   const lvl = e.estimated;
   const col = e.charging ? C.strain : lvl <= 15 ? C.red : lvl <= 30 ? C.yellow : C.green;
   const fmtH = (h) => (h == null ? '–' : h >= 48 ? `${Math.floor(h / 24)} d ${Math.round(h % 24)} h` : h >= 1 ? `${Math.floor(h)} h ${String(Math.round((h % 1) * 60)).padStart(2, '0')} min` : `${Math.round(h * 60)} min`);
@@ -151,12 +152,11 @@ export function BatteryCard({ compact }) {
         <${Stat} k="Última carga" v=${e.lastChargedAt ? when(e.lastChargedAt) : '–'} />
         ${e.avgLifeDays && html`<${Stat} k="Duración media real" v=${`${n(e.avgLifeDays, 1)} días (${e.cycles} ciclos)`} />`}
         ${e.mv && html`<${Stat} k="Voltaje" v=${`${(e.mv / 1000).toFixed(2)} V`} />`}
-        ${e.pack && Date.now() / 1000 - e.pack.ts < 6 * 3600 && html`<${Stat} k="Batería del cargador (pack)" v=${`${n(e.pack.level)} %${e.pack.mv ? ` · ${(e.pack.mv / 1000).toFixed(2)} V` : ''}`} />`}
       </div>
     </div>
     ${!compact && hist.length > 1 && html`<${ChartBox} config=${cfg} height=${190} deps=${[hist.length, e.lastReading, e.charging]} />
       <div class="legend"><span><i style=${{ background: C.green }}></i>Descarga</span><span><i style=${{ background: C.strain }}></i>Carga</span><span><i style=${{ background: C.muted }}></i>Previsión</span></div>`}
-    <div class="tiny faint">Última lectura ${when(e.lastReading)} · el nivel actual se estima con tu ritmo de gasto (fiabilidad ${e.confidence}). Mientras la pulsera está conectada se lee cada minuto; ponle el cargador con Bluefy abierto para ver la carga en tiempo real. Telegram te avisa por la noche si no llega a la mañana.</div>
+    <div class="tiny faint">Última lectura ${when(e.lastReading)} · el nivel actual se estima con tu ritmo de gasto (fiabilidad ${e.confidence}). Solo se guarda al pulsar «Leer ahora»: con una lectura al día basta para que la previsión sea buena. Telegram te avisa por la noche si no llega a la mañana.</div>
   <//>`;
 }
 
@@ -191,4 +191,17 @@ function ChestStrap() {
     ${!active && !strap.connected && html`<div class="tiny muted">Conecta la pulsera para activarlo.</div>`}
     <div class="small muted">La pulsera aparece como un <b>sensor de frecuencia cardiaca Bluetooth normal</b>: puedes emparejarla en Strava (Ajustes › Sensores), Zwift, la cinta o la bici del gimnasio, un cuentakilómetros o un reloj Garmin, aunque Pulso esté cerrado. Si la app pide buscar «sensor de frecuencia cardiaca», aparecerá como WHOOP.</div>
     <div class="small muted">Gasta más batería, por eso tiene hora de fin. Si en ese momento Bluefy está cerrado, la pulsera sigue emitiendo hasta la próxima vez que la conectes, y entonces se apaga sola. La pulsera sigue grabando todo igual, así que el entreno también se analiza en Pulso.</div>`;
+}
+
+// Where each history chunk's time went in the last download (measured on the phone)
+function SyncTiming({ t }) {
+  const parts = [['La pulsera lo prepara', t.gapMs, 'var(--muted)'], ['Llega por Bluetooth', t.xferMs, 'var(--accent)'],
+    ['Se guarda en el móvil', t.queueMs + t.saveMs, C.green], ['Espera al servidor', t.waitMs, C.yellow], ['Confirmación', t.ackMs, C.strain]];
+  const total = parts.reduce((a, p) => a + (p[1] || 0), 0) || 1;
+  return html`<div class="col" style="gap:4px">
+    <div class="row between small"><span class="muted">Tiempo por bloque (${t.chunks} bloques)</span><b class="num">${n(total / 1000, 2)} s</b></div>
+    <div style="display:flex;height:8px;border-radius:99px;overflow:hidden;background:var(--fill)">${parts.map(([, v, c]) => html`<i style=${{ width: `${((v || 0) / total) * 100}%`, background: c }}></i>`)}</div>
+    <div class="tiny muted">${parts.map(([l, v, c]) => html`<span style="margin-right:10px;white-space:nowrap"><i style=${{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '2px', background: c, marginRight: '4px' }}></i>${l} ${n(v || 0)} ms</span>`)}</div>
+    <div class="tiny faint">${t.notifs} notificaciones Bluetooth por bloque.</div>
+  </div>`;
 }

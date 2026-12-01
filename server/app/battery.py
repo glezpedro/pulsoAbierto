@@ -1,8 +1,7 @@
 """Strap battery history and estimates (time left, time to full, autonomy per charge).
 
-Readings arrive whenever Bluefy is connected: handshake, battery events (code 3), the 60 s poll while
-connected and the «Leer batería» button. Between syncs there are no readings, so estimates use the
-discharge rate measured since the last charge, falling back to past cycles and then to the WHOOP 4.0
+Only the «Leer ahora» button stores a reading (see SOURCES). Between readings the level is extrapolated with
+the discharge rate measured since the last charge, falling back to past cycles and then to the WHOOP 4.0
 nominal autonomy (≈ 4.5 days).
 """
 import json
@@ -15,6 +14,10 @@ NOMINAL_LIFE_H = 4.5 * 24          # WHOOP 4.0: 4–5 days per charge
 NOMINAL_DISCHARGE = 100 / NOMINAL_LIFE_H   # %/h
 NOMINAL_CHARGE = 60.0              # %/h with the battery pack (≈ 1 h 40 min from empty)
 FULL = 99.0
+# Only direct readings (GET_BATTERY): «Leer ahora» ('manual') and the ones taken at each connection before
+# 01/12/2026 ('lectura'). The strap's battery events ('evento') interleave the charging pack's own level and
+# made the history jump 90 % → 15 % and the discharge rate look twice as fast as it is.
+SOURCES = ("manual", "lectura")
 
 db.ex("""CREATE TABLE IF NOT EXISTS battery (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, level REAL NOT NULL, charging INTEGER NOT NULL DEFAULT 0,
@@ -24,7 +27,7 @@ if "raw" not in [r["name"] for r in db.q("PRAGMA table_info(battery)")]:
     db.ex("ALTER TABLE battery ADD COLUMN raw TEXT")     # hex of the strap event, to decode it better later
 
 
-def record(level, charging, mv=None, source="bluefy", ts=None, raw=None) -> bool:
+def record(level, charging, mv=None, source="manual", ts=None, raw=None) -> bool:
     """Stores a reading. Skips exact repeats within 10 minutes. Returns True if stored."""
     if level is None:
         return False
@@ -167,7 +170,8 @@ def pack_level(days: int = 2) -> dict | None:
 
 
 def readings(days: int = 30) -> list[dict]:
-    rows = [dict(r) for r in db.q("SELECT ts, level, charging, mv, source FROM battery WHERE ts > ? ORDER BY ts", (now() - days * 86400,))]
+    rows = [dict(r) for r in db.q(f"SELECT ts, level, charging, mv, source FROM battery WHERE ts > ? AND source IN ({','.join('?' * len(SOURCES))}) ORDER BY ts",
+                                  (now() - days * 86400, *SOURCES))]
     return [r for r in derive(rows) if not r["outlier"] and not r["pack"]]
 
 
@@ -251,7 +255,7 @@ def estimate() -> dict:
         est = max(0.0, last["level"] - rate * age_h)
 
     out = {
-        "known": True, "level": last["level"], "pack": pack_level(), "estimated": round(est, 1), "charging": charging, "mv": last.get("mv"),
+        "known": True, "level": last["level"], "estimated": round(est, 1), "charging": charging, "mv": last.get("mv"),
         "lastReading": last["ts"], "readingAgeH": round(age_h, 2),
         "dischargePerHour": round(rate, 3), "dischargePerDay": round(rate * 24, 1), "dischargeSource": rate_src,
         "chargePerHour": round(c_rate, 1), "chargeSource": "medida" if crates else "nominal",
