@@ -12,7 +12,9 @@
   poco a poco entre el 20 % y el 60 % de la reserva cardiaca en lugar de aplicarse entera.
 - **Quitar una siesta**: en la siesta, «No era una siesta (solo estaba tumbado)». Deja de contar como siesta y de
   restar a la necesidad de sueño, ese rato cuenta como despierto en reposo, y se puede deshacer («Era una siesta»).
-- **Diario**: contador de **cañas / cervezas** aparte de las copas; «cafeína después de las 17:00» (antes 14:00).
+- **Diario**: contador de **cañas / cervezas** aparte de las copas; «cafeína después de las 17:00» (antes 14:00);
+  **hora de comida y hora de cena** con selector de hora en lugar de «Cena copiosa o tarde». El impacto y «Qué influye
+  en ti» comparan los días en que comes o cenas más tarde que tu hora mediana con los demás.
 - **Golf** como deporte (sesión en directo, marcar entreno, importación de Strava) y los minutos de cualquier entreno
   grabado, marcado o importado ya no cuentan como estrés (en el golf, quieto antes de golpear con el pulso alto de
   caminar parecía estrés).

@@ -778,7 +778,8 @@ async def journal_habits_put(p: dict = Body(...)):
         key = str(c.get("key") or "")
         if not re.fullmatch(r"c_[a-z0-9_]{1,30}", key):   # only safe keys; otherwise derived from the name
             key = "c_" + re.sub(r"[^a-z0-9]+", "_", unicodedata.normalize("NFKD", label).encode("ascii", "ignore").decode().lower()).strip("_")[:30]
-        custom.append({"key": key, "label": label, "kind": "num" if c.get("kind") == "num" else "si", "unit": str(c.get("unit") or "")[:12]})
+        kind = c.get("kind") if c.get("kind") in ("num", "hora") else "si"
+        custom.append({"key": key, "label": label, "kind": kind, "unit": str(c.get("unit") or "")[:12] if kind == "num" else ""})
     known = {h[0] for h in reports.JOURNAL_HABITS} | {c["key"] for c in custom}
     active = [k for k in dict.fromkeys(p.get("active") or []) if k in known]
     s = settings()

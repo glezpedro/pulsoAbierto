@@ -251,6 +251,8 @@ JOURNAL_HABITS = [
     ("beer", "Cañas / cervezas", "Comida y bebida", "drop", "num", "cañas", False),
     ("caffeine", "Cafés", "Comida y bebida", "flame", "num", "tazas", None),
     ("late_caffeine", "Cafeína después de las 17:00", "Comida y bebida", "flame", "si", "", False),
+    ("lunch_time", "Hora de comida", "Comida y bebida", "clock", "hora", "", None),
+    ("dinner_time", "Hora de cena", "Comida y bebida", "clock", "hora", "", None),
     ("late_meal", "Cena copiosa o tarde", "Comida y bebida", "flame", "si", "", False),
     ("junk", "Comida basura", "Comida y bebida", "flame", "si", "", False),
     ("water", "Agua", "Comida y bebida", "drop", "num", "litros", True),
@@ -269,11 +271,13 @@ JOURNAL_HABITS = [
     ("travel", "Viaje", "Salud", "plane", "si", "", None),
     ("medication", "Medicación", "Salud", "drop", "si", "", None),
 ]
-JOURNAL_DEFAULT_ACTIVE = ["alcohol", "beer", "caffeine", "late_meal", "screens", "party", "hard_training", "rest_day",
+JOURNAL_DEFAULT_ACTIVE = ["alcohol", "beer", "caffeine", "lunch_time", "dinner_time", "screens", "party", "hard_training", "rest_day",
                           "creatine", "stretching", "work_stress", "water", "sick"]
 
 
-NEW_HABITS = [("beer", "alcohol")]       # (new habit, shown after)
+# Habits added after the user chose theirs: (new habit, shown after, habit it replaces). Applied once.
+# Times («hora») are stored as decimal hours; after midnight counts on from 24 (00:30 → 24.5).
+NEW_HABITS = [("beer", "alcohol", None), ("lunch_time", "late_meal", None), ("dinner_time", "lunch_time", "late_meal")]
 
 
 def journal_config() -> dict:
@@ -284,10 +288,12 @@ def journal_config() -> dict:
     keys = {h[0] for h in JOURNAL_HABITS} | {c["key"] for c in custom}
     active = [k for k in (cfg.get("active") or JOURNAL_DEFAULT_ACTIVE) if k in keys]
     # habits added after the user chose theirs: switched on once, next to their sibling (they can turn them off)
-    for new, after in NEW_HABITS:
+    for new, after, replaces in NEW_HABITS:
         flag = f"journal_added:{new}"
         if cfg.get("active") and new not in active and not db.kv_get(flag):
             active.insert(active.index(after) + 1 if after in active else len(active), new)
+            if replaces in active:
+                active.remove(replaces)
             s = settings()
             s["journalHabits"] = {**cfg, "active": active}
             db.kv_set("settings", s)
@@ -306,19 +312,45 @@ def journal_catalog() -> list[dict]:
     return out
 
 
+def clock_text(h: float) -> str:
+    m = round((h % 24) * 60)
+    return f"{m // 60:02d}:{m % 60:02d}"
+
+
+def time_split(values: list[float]) -> float | None:
+    """Where «early» ends and «late» begins for a time habit: the median of the recorded times."""
+    vals = sorted(v for v in values if isinstance(v, (int, float)) and v > 0)
+    return st.median(vals) if len(vals) >= 6 else None
+
+
+def habit_flags(h: dict, entries: list[tuple[str, dict]]) -> tuple[str, dict[str, bool]]:
+    """Per day: did the habit happen (or, for a time, was it later than usual)? And the label to show."""
+    key = h["key"]
+    answered = [(day, ans[key]) for day, ans in entries if key in ans and ans[key] is not None]
+    if h.get("kind") == "hora":
+        cut = time_split([v for _, v in answered])
+        if cut is None:
+            return h["label"], {}
+        what = {"lunch_time": "Comer", "dinner_time": "Cenar"}.get(key, h["label"])
+        return f"{what} después de las {clock_text(cut)} (tu hora mediana)", {d: v > cut for d, v in answered if v and v > 0}
+    return h["label"], {d: (v or 0) > 0 for d, v in answered}
+
+
 def journal_impact() -> list[dict]:
-    """Next-morning recovery on days with vs without each habit (≥ 3 days of each)."""
+    """Next-morning recovery on days with vs without each habit (≥ 3 days of each). Times compare later
+    than usual against earlier than usual."""
     rec = {r["day_key"]: json.loads(r["metrics"]).get("recovery") for r in db.q("SELECT day_key, metrics FROM days WHERE samples > 0")}
     entries = [(e["day_key"], json.loads(e["answers"])) for e in db.q("SELECT day_key, answers FROM journal")]
-    labels = {h["key"]: h["label"] for h in journal_catalog()}
     out = []
-    for key, label in labels.items():
+    for h in journal_catalog():
+        key = h["key"]
+        label, flags = habit_flags(h, entries)
         yes, no = [], []
-        for day, ans in entries:
+        for day, flag in flags.items():
             r = rec.get(add_days(day, 1))
-            if r is None or key not in ans:     # only days where the habit was actually recorded
+            if r is None:
                 continue
-            (yes if (ans.get(key) or 0) > 0 else no).append(r)
+            (yes if flag else no).append(r)
         if len(yes) >= 3 and len(no) >= 3:
             out.append({"key": key, "label": label, "delta": mean(yes) - mean(no), "n": len(yes), "nNo": len(no)})
     return sorted(out, key=lambda x: -abs(x["delta"]))

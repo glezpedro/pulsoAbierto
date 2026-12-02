@@ -12,7 +12,10 @@ const dayLabel = (k) => {
   const s = keyDate(k).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'short' });
   return s.charAt(0).toUpperCase() + s.slice(1);
 };
-const fmtVal = (h, v) => (h.kind === 'num' ? `${n(v, h.unit === 'litros' ? 1 : 0)} ${h.unit}` : 'Sí');
+// times are decimal hours; after midnight they continue from 24 (00:30 → 24.5) so a late dinner sorts as late
+const toClock = (v) => { const m = Math.round((v % 24) * 60); return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+const fromClock = (s) => { const [h, m] = s.split(':').map(Number); if (Number.isNaN(h)) return 0; const v = h + (m || 0) / 60; return v < 5 ? v + 24 : v; };
+const fmtVal = (h, v) => (h.kind === 'num' ? `${n(v, h.unit === 'litros' ? 1 : 0)} ${h.unit}` : h.kind === 'hora' ? toClock(v) : 'Sí');
 
 export function JournalView() {
   const [day, setDay] = useState(todayKey());
@@ -90,7 +93,7 @@ export function JournalView() {
         ${(entries.data || []).length ? html`<div class="col" style="gap:0">${(entries.data || []).slice(0, 21).map((e) => {
           const done = habits.filter((h) => (e.answers[h.key] || 0) > 0);
           return html`<a class="plan-row" href="#" onClick=${(ev) => { ev.preventDefault(); setDay(e.day); scrollTo(0, 0); }}>
-            <span class="col grow" style="gap:0"><b>${dayLabel(e.day)}</b><span class="tiny muted">${done.map((h) => (h.kind === 'num' ? `${h.label} ${fmtVal(h, e.answers[h.key])}` : h.label)).join(' · ') || 'Nada marcado'}${e.notes ? ` · «${e.notes.slice(0, 60)}${e.notes.length > 60 ? '…' : ''}»` : ''}</span></span>
+            <span class="col grow" style="gap:0"><b>${dayLabel(e.day)}</b><span class="tiny muted">${done.map((h) => (h.kind !== 'si' ? `${h.label} ${fmtVal(h, e.answers[h.key])}` : h.label)).join(' · ') || 'Nada marcado'}${e.notes ? ` · «${e.notes.slice(0, 60)}${e.notes.length > 60 ? '…' : ''}»` : ''}</span></span>
             <span class="muted"><${Icon} n="chev" /></span></a>`;
         })}</div>` : html`<div class="small muted">Aún no has anotado ningún día.</div>`}<//>
     </div>
@@ -100,6 +103,13 @@ export function JournalView() {
 
 function HabitRow({ h, v, onSet }) {
   const on = v > 0;
+  if (h.kind === 'hora') {
+    return html`<div class=${`habit ${on ? 'on' : ''}`}>
+      <span class="hb-ic"><${Icon} n=${h.icon} size=${17} /></span><span class="grow">${h.label}</span>
+      <input type="time" class="habit-time" value=${on ? toClock(v) : ''} onChange=${(e) => onSet(e.target.value ? fromClock(e.target.value) : 0)} aria-label=${h.label} />
+      ${on ? html`<button class="btn small" aria-label="Borrar hora" onClick=${() => onSet(0)}>×</button>` : html`<span style="width:34px"></span>`}
+    </div>`;
+  }
   if (h.kind === 'num') {
     const step = h.unit === 'litros' ? 0.5 : 1;
     return html`<div class=${`habit ${on ? 'on' : ''}`}>
@@ -148,7 +158,7 @@ function HabitEditor({ open, onClose, cat }) {
     <div class="small muted">Elige qué quieres anotar cada día. Lo ya anotado no se borra aunque ocultes un hábito.</div>
     ${cat.data.groups.filter((g) => g !== 'Mis hábitos').map((g) => html`<div class="col" style="gap:0">
       <span class="bh-label" style="margin:6px 0 2px">${g}</span>
-      ${builtIn.filter((h) => h.group === g).map((h) => html`<label class="switch"><span><${Icon} n=${h.icon} size=${15} /> ${h.label}${h.kind === 'num' ? html` <span class="tiny muted">(${h.unit})</span>` : ''}</span>
+      ${builtIn.filter((h) => h.group === g).map((h) => html`<label class="switch"><span><${Icon} n=${h.icon} size=${15} /> ${h.label}${h.kind === 'num' ? html` <span class="tiny muted">(${h.unit})</span>` : h.kind === 'hora' ? html` <span class="tiny muted">(hora)</span>` : ''}</span>
         <input type="checkbox" checked=${active.includes(h.key)} onChange=${() => toggle(h.key)} /></label>`)}
     </div>`)}
     <div class="col" style="gap:6px">
@@ -158,7 +168,7 @@ function HabitEditor({ open, onClose, cat }) {
         <button class="btn small danger" onClick=${() => { setCustom(custom.filter((x) => x.key !== c.key)); setActive(active.filter((x) => x !== c.key)); }}>Quitar</button></span></div>`)}
       <div class="row" style="gap:6px">
         <input type="text" placeholder="Nuevo hábito (p. ej. Gimnasio, Fútbol, Ashwagandha)" value=${label} onInput=${(e) => setLabel(e.target.value)} class="grow" style="flex:1;min-width:180px" maxlength="40" />
-        <select value=${kind} onChange=${(e) => setKind(e.target.value)} style="width:auto"><option value="si">Sí / no</option><option value="num">Cantidad</option></select>
+        <select value=${kind} onChange=${(e) => setKind(e.target.value)} style="width:auto"><option value="si">Sí / no</option><option value="num">Cantidad</option><option value="hora">Hora</option></select>
         ${kind === 'num' && html`<input type="text" placeholder="unidad" value=${unit} onInput=${(e) => setUnit(e.target.value)} style="width:90px" maxlength="12" />`}
         <button class="btn small" onClick=${add} disabled=${!label.trim()}>Añadir</button>
       </div>

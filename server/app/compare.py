@@ -11,7 +11,7 @@ import math
 
 from . import db
 from .core import add_days, day_bounds, day_key, keys_between, local, today_key
-from .reports import journal_catalog, mean, metrics_map
+from .reports import habit_flags, journal_catalog, mean, metrics_map
 
 # key, label, unit, higher is better (None = neither), decimals, kind
 METRICS = [
@@ -178,11 +178,10 @@ def _factors(days: list[str], mm: dict) -> list[dict]:
     f.append({"key": "stress", "label": "Día con estrés alto (media de 1,5 o más sobre 3)", "group": "Día", "when": "next",
               "day": {k: v >= 1.5 for k, v in stress.items()}})
     # habits from the journal (only days where each one was actually answered)
-    entries = {r["day_key"]: json.loads(r["answers"]) for r in db.q("SELECT day_key, answers FROM journal WHERE day_key BETWEEN ? AND ?", (days[0], days[-1]))}
+    entries = [(r["day_key"], json.loads(r["answers"])) for r in db.q("SELECT day_key, answers FROM journal WHERE day_key BETWEEN ? AND ?", (days[0], days[-1]))]
     for h in journal_catalog():
-        day = {k: (ans.get(h["key"]) or 0) > 0 for k, ans in entries.items() if h["key"] in ans}
+        label, day = habit_flags(h, entries)
         if day:
-            label = h["label"]
             f.append({"key": f"habit:{h['key']}", "label": label, "group": "Hábitos", "when": "next", "day": day,
                       "good": h.get("good")})
     return f

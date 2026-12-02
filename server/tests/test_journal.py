@@ -79,6 +79,45 @@ class NewHabits(unittest.TestCase):
         db.kv_set("settings", s)
         self.assertNotIn("beer", reports.journal_config()["active"])
 
+class MealTimes(unittest.TestCase):
+    def test_late_dinner_vs_early(self):
+        import json
+        from app import db, reports
+        from app.core import add_days, day_bounds
+        db.ex("DELETE FROM journal")
+        db.ex("DELETE FROM days")
+        base = "2025-05-01"
+        for i in range(10):
+            k = add_days(base, i)
+            late = i % 2 == 0
+            dinner = 23.5 if late else 20.5                  # 23:30 vs 20:30
+            if i == 0:
+                dinner = 24.5                                # 00:30 counts as later than 23:30
+            db.ex("INSERT INTO journal(day_key, answers) VALUES(?, ?)", (k, json.dumps({"dinner_time": dinner, "lunch_time": 14.0})))
+            nxt = add_days(k, 1)
+            s, _ = day_bounds(nxt)
+            db.ex("INSERT OR REPLACE INTO days(day_key, day_start, metrics, updated_at, samples) VALUES(?,?,?,0,1000)",
+                  (nxt, s, json.dumps({"recovery": 45 if late else 75}), ))
+        self.assertEqual(reports.clock_text(24.5), "00:30")
+        h = next(x for x in reports.journal_catalog() if x["key"] == "dinner_time")
+        self.assertEqual(h["kind"], "hora")
+        label, flags = reports.habit_flags(h, [(r["day_key"], json.loads(r["answers"])) for r in db.q("SELECT * FROM journal")])
+        self.assertIn("Cenar después de las", label)
+        self.assertEqual(sum(flags.values()), 5)
+        imp = {x["key"]: x for x in reports.journal_impact()}
+        self.assertAlmostEqual(imp["dinner_time"]["delta"], -30, delta=0.1)
+        self.assertNotIn("lunch_time", imp)                  # always at 14:00: nothing to compare
+
+    def test_late_meal_replaced_once(self):
+        from app import db, reports
+        from app.core import settings
+        s = settings()
+        s["journalHabits"] = {"active": ["alcohol", "late_meal", "water"], "custom": []}
+        db.kv_set("settings", s)
+        for k in ("beer", "lunch_time", "dinner_time"):
+            db.ex("DELETE FROM kv WHERE key=?", (f"journal_added:{k}",))
+        self.assertEqual(reports.journal_config()["active"], ["alcohol", "beer", "lunch_time", "dinner_time", "water"])
+
 
 if __name__ == "__main__":
     unittest.main()
