@@ -68,6 +68,8 @@ class NewHabits(unittest.TestCase):
         s = settings()
         s["journalHabits"] = {"active": ["screens", "alcohol", "caffeine"], "custom": []}
         db.kv_set("settings", s)
+        for k, *_ in reports.NEW_HABITS:
+            db.kv_set(f"journal_added:{k}", 1)
         db.ex("DELETE FROM kv WHERE key='journal_added:beer'")
         self.assertEqual(reports.journal_config()["active"], ["screens", "alcohol", "beer", "caffeine"])
         labels = {h["key"]: h["label"] for h in reports.journal_catalog()}
@@ -114,9 +116,24 @@ class MealTimes(unittest.TestCase):
         s = settings()
         s["journalHabits"] = {"active": ["alcohol", "late_meal", "water"], "custom": []}
         db.kv_set("settings", s)
+        for k, *_ in reports.NEW_HABITS:
+            db.kv_set(f"journal_added:{k}", 1)
         for k in ("beer", "lunch_time", "dinner_time"):
             db.ex("DELETE FROM kv WHERE key=?", (f"journal_added:{k}",))
         self.assertEqual(reports.journal_config()["active"], ["alcohol", "beer", "lunch_time", "dinner_time", "water"])
+
+    def test_study_day_goes_with_the_mind_habits(self):
+        from app import db, reports
+        from app.core import settings
+        s = settings()
+        s["journalHabits"] = {"active": ["alcohol", "work_stress", "sick"], "custom": []}
+        db.kv_set("settings", s)
+        for k, *_ in reports.NEW_HABITS:
+            db.kv_set(f"journal_added:{k}", 1)
+        db.ex("DELETE FROM kv WHERE key='journal_added:study_day'")
+        self.assertEqual(reports.journal_config()["active"], ["alcohol", "work_stress", "study_day", "sick"])
+        h = next(x for x in reports.journal_catalog() if x["key"] == "study_day")
+        self.assertEqual((h["group"], h["label"]), ("Mente", "Día de estudio (más de 6 h)"))
 
 
 if __name__ == "__main__":

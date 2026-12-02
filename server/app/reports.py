@@ -265,6 +265,7 @@ JOURNAL_HABITS = [
     ("sauna", "Sauna o baño caliente", "Entreno y cuerpo", "temp", "si", "", True),
     ("cold", "Ducha fría / hielo", "Entreno y cuerpo", "temp", "si", "", None),
     ("work_stress", "Día estresante", "Mente", "mind", "si", "", False),
+    ("study_day", "Día de estudio (más de 6 h)", "Mente", "book", "si", "", None),
     ("meditation", "Meditación / respiración", "Mente", "wind", "si", "", True),
     ("social", "Tiempo con gente", "Mente", "user", "si", "", True),
     ("sick", "Enfermo", "Salud", "heart", "si", "", False),
@@ -272,12 +273,13 @@ JOURNAL_HABITS = [
     ("medication", "Medicación", "Salud", "drop", "si", "", None),
 ]
 JOURNAL_DEFAULT_ACTIVE = ["alcohol", "beer", "caffeine", "lunch_time", "dinner_time", "screens", "party", "hard_training", "rest_day",
-                          "creatine", "stretching", "work_stress", "water", "sick"]
+                          "creatine", "stretching", "work_stress", "study_day", "water", "sick"]
 
 
 # Habits added after the user chose theirs: (new habit, shown after, habit it replaces). Applied once.
 # Times («hora») are stored as decimal hours; after midnight counts on from 24 (00:30 → 24.5).
-NEW_HABITS = [("beer", "alcohol", None), ("lunch_time", "late_meal", None), ("dinner_time", "lunch_time", "late_meal")]
+NEW_HABITS = [("beer", "alcohol", None), ("lunch_time", "late_meal", None), ("dinner_time", "lunch_time", "late_meal"),
+              ("study_day", "work_stress", None)]
 
 
 def journal_config() -> dict:
