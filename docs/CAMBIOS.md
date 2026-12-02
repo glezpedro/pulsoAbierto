@@ -5,6 +5,10 @@
 - **Resumen de la mañana (Telegram)**: espera a tener la noche entera (al menos 20 minutos despierto después de
   levantarte). Si una descarga se cortaba a mitad, salía con la noche partida (4 h 40 min en lugar de casi 7 h). Si
   alguna vez sale corto, llega una corrección con la noche completa.
+- **Estudiar o estar con el móvil en la cama ya no cuenta como sueño**: el pulso puede ser tan bajo como en una siesta,
+  pero la muñeca se mueve casi cada minuto. La noche se recorta por los bordes que no están mayoritariamente quietos,
+  se parte por los ratos largos de movimiento continuo (salvo un despertar en la cama con sueño real a los dos lados)
+  y una siesta tiene que ser claramente quieta. La noche del 2/12 pasa de 00:29–12:44 (11 h 15 min) a 01:08–08:13.
 
 ## 1 de diciembre de 2026
 

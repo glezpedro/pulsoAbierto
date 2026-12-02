@@ -87,6 +87,12 @@ public enum SleepAnalyzer {
         public var mergeGapMinutes = 25
         /// Longest waking in bed that still belongs to the same sleep (see `inBed`).
         public var bedGapMinutes = 75
+        /// A minute counts as «quiet» below this movement. Asleep, 70–80 % of the minutes are quiet; sitting
+        /// studying or lying with the phone, under 10 % (the wrist keeps moving: writing, scrolling) even
+        /// though the heart rate can be as low as in a daytime nap.
+        public var quietMotion = 20.0
+        /// Least share of quiet minutes for a stretch to be sleep (edges and pieces joined to the night).
+        public var minQuietShare = 0.4
         public init() {}
     }
 
@@ -156,11 +162,58 @@ public enum SleepAnalyzer {
             for seg in segs.dropFirst() {
                 let prev = merged[merged.count - 1]
                 let gap = seg.0 - prev.1 - 1
-                if gap <= config.bedGapMinutes, inBed(grid, from: prev.1 + 1, to: seg.0 - 1, sleep: [prev, seg]) {
+                if gap <= config.bedGapMinutes, inBed(grid, from: prev.1 + 1, to: seg.0 - 1, sleep: [prev, seg]),
+                   !hasMotion || quietShareOf(grid, seg, below: config.quietMotion) >= 0.5 {
                     merged[merged.count - 1].1 = seg.1
                 } else { merged.append(seg) }
             }
             segs = merged
+        }
+        // 5) the edges of each stretch must look like sleep, not like sitting still: lying with the phone
+        //    before falling asleep or studying after getting up have a low heart rate but a moving wrist.
+        //    Trim them with a 15-minute window and drop what is left if, overall, it is not mostly quiet.
+        if hasMotion {
+            func quietShare(_ a: Int, _ b: Int) -> Double? {
+                let ms = grid[max(0, a)...min(n - 1, b)].compactMap { $0?.hasData == true ? $0?.motion : nil }
+                return ms.isEmpty ? nil : Double(ms.filter { $0 < config.quietMotion }.count) / Double(ms.count)
+            }
+            // real sleep somewhere in [a, b]: 30 minutes in a row with at least 70 % quiet minutes
+            func hasRealSleep(_ a: Int, _ b: Int) -> Bool {
+                guard b - a >= 29 else { return false }
+                var s = a
+                while s + 29 <= b { if let q = quietShare(s, s + 29), q >= 0.7 { return true }; s += 5 }
+                return false
+            }
+            // a long stretch of near-continuous wrist movement inside a stretch (20+ minutes where, around each
+            // minute, fewer than 1 in 5 minutes is quiet) is being up — unless there is real sleep on both sides
+            // of it (awake in bed at dawn and back to sleep): split there
+            var split: [(Int, Int)] = []
+            for seg in segs {
+                var active = [Bool](repeating: false, count: seg.1 - seg.0 + 1)
+                for k in active.indices {
+                    if let q = quietShare(seg.0 + k - 10, seg.0 + k + 9), q < 0.2 { active[k] = true }
+                }
+                var start = seg.0, k = 0
+                while k < active.count {
+                    guard active[k] else { k += 1; continue }
+                    var e = k
+                    while e + 1 < active.count && active[e + 1] { e += 1 }
+                    if e - k + 1 >= 20 && !(hasRealSleep(start, seg.0 + k - 1) && hasRealSleep(seg.0 + e + 1, seg.1)) {
+                        if seg.0 + k - 1 > start { split.append((start, seg.0 + k - 1)) }
+                        start = seg.0 + e + 1
+                    }
+                    k = e + 1
+                }
+                if seg.1 > start { split.append((start, seg.1)) }
+            }
+            segs = split
+            segs = segs.compactMap { seg in
+                var (a, b) = seg
+                while a + 15 < b, let q = quietShare(a, a + 14), q < config.minQuietShare { a += 5 }
+                while b - 15 > a, let q = quietShare(b - 14, b), q < config.minQuietShare { b -= 5 }
+                guard let q = quietShare(a, b), q >= config.minQuietShare else { return nil }
+                return (a, b)
+            }
         }
         let lengths = segs.map { $0.1 - $0.0 + 1 }
         guard let mainIdx = lengths.indices.max(by: { lengths[$0] < lengths[$1] }),
@@ -171,6 +224,8 @@ public enum SleepAnalyzer {
             let len = seg.1 - seg.0 + 1
             let isMain = k == mainIdx && len >= config.minMainSleepMinutes
             guard isMain || len >= config.minNapMinutes else { continue }
+            // a nap has to be clearly quiet (a short quiet moment while studying or reading is not a nap)
+            if !isMain && hasMotion && quietShareOf(grid, seg, below: config.quietMotion) < 0.5 { continue }
             if !isMain && len < config.minNapMinutes { continue }
             let slice = Array(grid[seg.0...seg.1])
             var s = stage(slice, startTs: t0 + seg.0 * 60, isNap: !isMain)
@@ -178,6 +233,11 @@ public enum SleepAnalyzer {
             sessions.append(s)
         }
         return sessions
+    }
+
+    static func quietShareOf(_ grid: [MinuteEpoch?], _ seg: (Int, Int), below: Double) -> Double {
+        let ms = grid[seg.0...seg.1].compactMap { $0?.hasData == true ? $0?.motion : nil }
+        return ms.isEmpty ? 1 : Double(ms.filter { $0 < below }.count) / Double(ms.count)
     }
 
     /// Whether the minutes [from, to] look like lying awake in bed between two sleep segments: median

@@ -219,6 +219,26 @@ final class AnalyticsTests: XCTestCase {
 
     /// A short waking in bed at dawn (HR a little up, some movement) does not split the night:
     /// real case 01:02–08:31 + «siesta» 09:23–10:14 → one sleep 01:02–10:14.
+    func testStudyingAfterGettingUpIsNotSleep() {
+        // real pattern of 2/12: asleep 01:10–08:10, then 4 h studying at a desk: heart rate as low as a
+        // daytime nap (~62) but the wrist moves almost every minute (an occasional quiet minute)
+        let t0 = day0 - 6 * 3600                      // 18:00
+        var blocks: [(Int, Double, Double)] = [(430, 75, 450), (420, 49, 4)]     // 18:00–01:10 up · 01:10–08:10 asleep
+        for _ in 0..<30 { blocks.append((7, 62, 180)); blocks.append((1, 60, 5)) } // 08:10–12:10 studying
+        blocks.append((60, 85, 700))
+        let s = SleepAnalyzer.detect(epochs(from: t0, blocks))
+        let main = s.first { !$0.isNap }!
+        XCTAssertEqual(Double(main.end - (t0 + 850 * 60)) / 60, 0, accuracy: 15, "ends near 08:10, not at noon")
+        XCTAssertTrue(s.filter(\.isNap).isEmpty, "studying is no nap: \(s.map { ($0.start - t0) / 60 })")
+    }
+
+    func testLyingWithThePhoneBeforeSleepIsNotSleep() {
+        let t0 = day0 - 6 * 3600
+        let s = SleepAnalyzer.detect(epochs(from: t0, [(390, 78, 500), (40, 66, 300), (420, 49, 4), (120, 85, 700)]))
+        let main = s.first { !$0.isNap }!
+        XCTAssertEqual(Double(main.start - (t0 + 430 * 60)) / 60, 0, accuracy: 15, "starts when the phone goes down (01:10)")
+    }
+
     func testWakingInBedDoesNotSplitTheNight() {
         let t0 = day0 - 6 * 3600                      // 18:00
         let ep = epochs(from: t0, [
