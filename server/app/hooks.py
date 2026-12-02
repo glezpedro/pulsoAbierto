@@ -20,6 +20,17 @@ def bedtime_for(rep: dict) -> int | None:
     return int(next_wake() - (need / 0.9 + 15) * 60)
 
 
+def night_complete(rep: dict) -> bool:
+    """The night is only summarised once its end is in the data: at least 20 minutes awake after waking up.
+    A download cut halfway leaves the data ending in the middle of the night, and the sleep detected then
+    simply stops where the data stops (a 7-hour night came out as 4 h 40 min)."""
+    sl = rep.get("sleep") or {}
+    tl = rep.get("hrTimeline") or []
+    if not sl.get("end") or not tl:
+        return False
+    return tl[-1]["ts"] >= sl["end"] + 20 * 60
+
+
 async def after_analysis(reps: list[dict]) -> None:
     s = settings()
     tk = today_key()
@@ -35,9 +46,19 @@ async def after_analysis(reps: list[dict]) -> None:
                 db.ex("UPDATE days SET ai=?, ai_at=? WHERE day_key=?", (txt, now(), tk))
             except Exception as ex:
                 log.warning("daily AI: %s", ex)
-    if today.get("sleep") and s["notifyMorning"] and not db.was_notified(f"morning-{tk}"):
-        if await telegram.send(telegram.today_text(tk)):
-            db.mark_notified(f"morning-{tk}")
+    if today.get("sleep") and s["notifyMorning"] and night_complete(today):
+        slept = today["metrics"].get("sleptMin") or 0
+        if not db.was_notified(f"morning-{tk}"):
+            if await telegram.send(telegram.today_text(tk)):
+                db.mark_notified(f"morning-{tk}")
+                db.kv_set("morning_sent", {"day": tk, "sleptMin": slept})
+        else:
+            # sent earlier with part of the night (a download cut halfway): correct it once
+            sent = db.kv_get("morning_sent") or {}
+            if sent.get("day") == tk and abs(slept - (sent.get("sleptMin") or 0)) >= 30 and not db.was_notified(f"morning-fix-{tk}"):
+                if await telegram.send("🔄 **Corrección con la noche completa**\n" + telegram.today_text(tk)):
+                    db.mark_notified(f"morning-fix-{tk}")
+                    db.kv_set("morning_sent", {"day": tk, "sleptMin": slept})
     bt = bedtime_for(today)
     if bt:
         db.kv_set("bedtime_plan", {"day": tk, "bedtime": bt})

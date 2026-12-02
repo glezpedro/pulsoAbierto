@@ -1,5 +1,11 @@
 # Historial de cambios
 
+## 2 de diciembre de 2026
+
+- **Resumen de la mañana (Telegram)**: espera a tener la noche entera (al menos 20 minutos despierto después de
+  levantarte). Si una descarga se cortaba a mitad, salía con la noche partida (4 h 40 min en lugar de casi 7 h). Si
+  alguna vez sale corto, llega una corrección con la noche completa.
+
 ## 1 de diciembre de 2026
 
 - **Batería**: solo se guarda al pulsar «Leer ahora». Los eventos de batería de la pulsera mezclaban el nivel de la
